@@ -2,6 +2,7 @@
 import { put } from '@vercel/blob';
 import { verifyPrivyUser } from './_lib/auth-guard.js';
 import { pool } from './_lib/db.js';
+import { optionalDisplayNameSchema } from './_lib/display-name.js';
 
 // Disable body parsing so we can handle multipart/form-data for uploads
 export const config = {
@@ -119,6 +120,13 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'privyUserId is required' });
   }
 
+  const parsedName = optionalDisplayNameSchema.safeParse(name);
+  if (!parsedName.success) {
+    return res.status(400).json({
+      error: parsedName.error.issues[0]?.message ?? 'Invalid display name.',
+    });
+  }
+
   try {
     const result = await pool.query(
       `INSERT INTO users (privy_user_id, email, wallet_address, name, avatar_url)
@@ -134,7 +142,7 @@ export default async function handler(req, res) {
         privyUserId, 
         email ?? null, 
         walletAddress ?? null, 
-        name ?? null, 
+        parsedName.data ?? null,
         avatarUrl ?? null
       ]
     );

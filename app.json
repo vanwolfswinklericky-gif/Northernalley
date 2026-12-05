@@ -5,7 +5,7 @@
     "scheme": "northernalley",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "newArchEnabled": false,
     "icon": "./assets/images/icon.png",
     "web": {

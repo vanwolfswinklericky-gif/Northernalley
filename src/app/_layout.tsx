@@ -15,7 +15,8 @@ import {
   useOnNeedsRecovery,
   usePrivy,
 } from '@privy-io/expo';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import NetInfo from '@react-native-community/netinfo';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import type { ReactNode } from 'react';
@@ -24,6 +25,9 @@ import { ActivityIndicator, AppState, StatusBar, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppUpdateModal } from '@/components/AppUpdateModal';
 import { usePortfolioStore } from '@/store/portfolioStore';
+import { NetworkStatusBanner } from '@/components/NetworkStatusBanner';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
+import { apiRequest } from '@/lib/api';
 
 if (typeof (globalThis as any).crypto === 'undefined') (globalThis as any).crypto = {};
 if (typeof (globalThis as any).crypto.getRandomValues !== 'function') (globalThis as any).crypto.getRandomValues = Crypto.getRandomValues;
@@ -33,13 +37,32 @@ if (typeof (globalThis as any).crypto.subtle === 'undefined') (globalThis as any
 SplashScreen.preventAutoHideAsync().catch((error) => {
   console.warn('Unable to hold the splash screen:', error);
 });
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 2, staleTime: 30_000 } } });
+onlineManager.setEventListener((setOnline) =>
+  NetInfo.addEventListener((state) => {
+    setOnline(state.isConnected === true && state.isInternetReachable !== false);
+  }),
+);
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 2,
+      staleTime: 30_000,
+      networkMode: 'online',
+      refetchOnReconnect: true,
+    },
+    mutations: {
+      retry: false,
+      networkMode: 'always',
+    },
+  },
+});
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 const INACTIVITY_TIMEOUT_MS = 20 * 60 * 1000;
 
 async function clearRemotePushToken(privyUserId: string) {
   try {
-    const response = await fetch(`${API_URL}/auth/signout`, {
+    const response = await apiRequest(`${API_URL}/auth/signout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ privyUserId }),
@@ -54,6 +77,7 @@ async function clearRemotePushToken(privyUserId: string) {
 
 function InactivityLogout({ children }: { children: ReactNode }) {
   const { user, logout } = usePrivy();
+  const userId = user?.id;
   const resetPlan = usePlanStore((state) => state.reset);
   const clearPortfolio = usePortfolioStore((state) => state.clear);
   const lastActivityAtRef = useRef(0);
@@ -69,13 +93,14 @@ function InactivityLogout({ children }: { children: ReactNode }) {
       }
     };
 
-    if (!user?.id) {
+    if (!userId) {
       clearTimer();
       lastActivityAtRef.current = 0;
       isLoggingOutRef.current = false;
       resetTimerRef.current = () => {};
       return;
     }
+    const activeUserId = userId;
 
     let active = true;
     lastActivityAtRef.current = Date.now();
@@ -100,7 +125,7 @@ function InactivityLogout({ children }: { children: ReactNode }) {
             await logout();
             resetPlan();
             clearPortfolio();
-            void clearRemotePushToken(user.id);
+            void clearRemotePushToken(activeUserId);
           } catch (error) {
             console.error('Automatic inactivity sign-out failed:', error);
             isLoggingOutRef.current = false;
@@ -123,7 +148,7 @@ function InactivityLogout({ children }: { children: ReactNode }) {
       appStateSubscription.remove();
       resetTimerRef.current = () => {};
     };
-  }, [user?.id, logout, resetPlan, clearPortfolio]);
+  }, [userId, logout, resetPlan, clearPortfolio]);
 
   const recordActivity = () => {
     if (!user?.id || isLoggingOutRef.current) return;
@@ -176,7 +201,7 @@ function RootNavigator() {
 
       const syncWallet = async () => {
         try {
-          const userResponse = await fetch(`${API_URL}/auth/sync-user`, {
+          const userResponse = await apiRequest(`${API_URL}/auth/sync-user`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -189,7 +214,7 @@ function RootNavigator() {
             throw new Error(`User sync failed (HTTP ${userResponse.status}).`);
           }
 
-          const response = await fetch(`${API_URL}/auth/sync-wallet`, {
+          const response = await apiRequest(`${API_URL}/auth/sync-wallet`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -276,7 +301,10 @@ export default function RootLayout() {
         >
           <InactivityLogout>
             <AppUpdateModal />
-            <RootNavigator />
+            <NetworkStatusBanner />
+            <AppErrorBoundary>
+              <RootNavigator />
+            </AppErrorBoundary>
           </InactivityLogout>
         </PrivyProvider>
       </QueryClientProvider>

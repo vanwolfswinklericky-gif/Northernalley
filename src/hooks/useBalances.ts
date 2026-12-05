@@ -3,6 +3,7 @@
 import { usePortfolioStore } from '@/store/portfolioStore';
 import { usePrivy } from '@privy-io/expo';
 import { useEffect } from 'react';
+import { apiRequest } from '@/lib/api';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 const REFETCH_INTERVAL = 60_000;
@@ -30,7 +31,7 @@ export function useBalances() {
     const fetchBalances = async () => {
       setLoading(true);
       try {
-        const res = await fetch(`${API_URL}/api/balances?privyUserId=${user.id}`);
+        const res = await apiRequest(`${API_URL}/api/balances?privyUserId=${user.id}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 

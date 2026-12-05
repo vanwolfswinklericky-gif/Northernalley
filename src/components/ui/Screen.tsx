@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 
 interface ScreenProps {
   children: ReactNode;
@@ -49,15 +50,23 @@ export function Screen({
   const showNav = !!(onBack || progress != null || right);
 
   return (
-    <SafeAreaView
-      style={styles.safe}
-      edges={tabs ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}
-    >
-      <View style={styles.root}>
+    <AppErrorBoundary>
+      <SafeAreaView
+        style={styles.safe}
+        edges={tabs ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}
+      >
+        <View style={styles.root}>
         {showNav && (
           <View style={[styles.nav, { maxWidth: maxW, alignSelf: 'center', width: '100%' }]}>
             {onBack ? (
-              <Pressable style={styles.iconBtn} onPress={onBack} hitSlop={8}>
+              <Pressable
+                style={styles.iconBtn}
+                onPress={onBack}
+                hitSlop={8}
+                testID="screen-back"
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+              >
                 <Ionicons name="chevron-back" size={22} color={COLORS.t1} />
               </Pressable>
             ) : (
@@ -99,8 +108,9 @@ export function Screen({
         )}
 
         {tabs}
-      </View>
-    </SafeAreaView>
+        </View>
+      </SafeAreaView>
+    </AppErrorBoundary>
   );
 }
 
@@ -108,7 +118,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   root: { flex: 1, backgroundColor: COLORS.bg },
   nav: {
-    height: 52,
+    minHeight: 52,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.s2,

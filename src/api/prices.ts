@@ -1,4 +1,5 @@
 // src/api/prices.ts
+import { apiRequest } from '@/lib/api';
 
 const BASE_URL = 'https://api.coingecko.com/api/v3';
 
@@ -22,7 +23,7 @@ export async function getPrices(symbols: string[]): Promise<PriceData> {
   const ids = symbols.map((s) => COIN_IDS[s]).filter(Boolean).join(',');
   if (!ids) return {};
 
-  const response = await fetch(
+  const response = await apiRequest(
     `${BASE_URL}/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`
   );
 

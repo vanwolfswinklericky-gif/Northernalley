@@ -2,6 +2,7 @@
 
 import { usePrivy } from '@privy-io/expo';
 import { useQuery } from '@tanstack/react-query';
+import { apiRequest } from '@/lib/api';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 
@@ -20,7 +21,7 @@ async function fetchTransactions(
   const query = new URLSearchParams({ privyUserId });
   if (type) query.set('type', type);
 
-  const res = await fetch(`${API_URL}/api/transactions?${query}`);
+  const res = await apiRequest(`${API_URL}/api/transactions?${query}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
   return data.transactions ?? [];

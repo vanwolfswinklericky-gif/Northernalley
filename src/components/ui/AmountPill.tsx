@@ -8,12 +8,16 @@ interface AmountPillProps {
   selected: boolean;
   onPress: () => void;
   tag?: string;
+  testID?: string;
 }
 
-export function AmountPill({ amount, selected, onPress, tag }: AmountPillProps) {
+export function AmountPill({ amount, selected, onPress, tag, testID }: AmountPillProps) {
   return (
     <Pressable
       onPress={onPress}
+      testID={testID ?? `amount-${amount}`}
+      accessibilityRole="button"
+      accessibilityLabel={`${amount} euros`}
       style={({ pressed }) => [
         styles.pill,
         selected && styles.pillSelected,
@@ -29,7 +33,8 @@ export function AmountPill({ amount, selected, onPress, tag }: AmountPillProps) 
 const styles = StyleSheet.create({
   pill: {
     flexBasis: '48%',
-    height: 104,
+    minHeight: 104,
+    paddingVertical: 16,
     borderRadius: RADIUS.xxl,
     backgroundColor: COLORS.soft,
     borderWidth: 2,

@@ -1,4 +1,5 @@
 import * as Application from 'expo-application';
+import { apiRequest } from '@/lib/api';
 import { useEffect, useState } from 'react';
 import {
   Linking,
@@ -44,7 +45,7 @@ export function AppUpdateModal() {
 
     const checkForUpdate = async () => {
       try {
-        const response = await fetch(
+        const response = await apiRequest(
           `${API_URL}/api/app-version?platform=${Platform.OS}&version=${encodeURIComponent(
             Application.nativeApplicationVersion ?? '1.0.0',
           )}`,

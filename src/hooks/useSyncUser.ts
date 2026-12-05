@@ -2,6 +2,7 @@
 import { useAuthStore } from '@/store/authStore';
 import { useEmbeddedEthereumWallet, usePrivy } from '@privy-io/expo';
 import { useEffect } from 'react';
+import { apiRequest } from '@/lib/api';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 
@@ -15,12 +16,12 @@ export function useSyncUser() {
 
     const walletAddress = wallets[0]?.address;
 
-    fetch(`${API_URL}/api/auth/sync-user`, { // <-- Updated URL
+    apiRequest(`${API_URL}/api/auth/sync-user`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         privyUserId: user.id,
-        email: (user as any).email?.address,
+        email: user.linked_accounts.find((account) => account.type === 'email')?.address,
         walletAddress,
       }),
     })
@@ -31,7 +32,7 @@ export function useSyncUser() {
       .then(async (data) => {
         console.log('✅ User synced:', data.user);
         
-        const planRes = await fetch(`${API_URL}/api/me?privyUserId=${user.id}`);
+        const planRes = await apiRequest(`${API_URL}/api/me?privyUserId=${user.id}`);
         const planData = await planRes.json();
         
         if (planData.subscription && planData.subscription.status === 'active') {

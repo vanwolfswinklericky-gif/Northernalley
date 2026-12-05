@@ -4,6 +4,7 @@ import { usePrivy } from '@privy-io/expo';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Basket } from '@/types/basket';
 import { parseBasketCoins } from '@/utils/parseBasketCoins';
+import { apiRequest } from '@/lib/api';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 
@@ -22,7 +23,7 @@ export function useBaskets() {
   return useQuery({
     queryKey: ['baskets', user?.id],
     queryFn: async (): Promise<BasketsResponse> => {
-      const res = await fetch(`${API_URL}/api/baskets?privyUserId=${user!.id}`);
+      const res = await apiRequest(`${API_URL}/api/baskets?privyUserId=${user!.id}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: Omit<BasketsResponse, 'baskets'> & {
         baskets: (Omit<Basket, 'coins'> & { coins: unknown })[];
@@ -50,7 +51,7 @@ export function useCreateBasket() {
 
   return useMutation({
     mutationFn: async (payload: { name: string; coins: { symbol: string; weight: number }[] }) => {
-      const res = await fetch(`${API_URL}/api/baskets?privyUserId=${user!.id}`, {
+      const res = await apiRequest(`${API_URL}/api/baskets?privyUserId=${user!.id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

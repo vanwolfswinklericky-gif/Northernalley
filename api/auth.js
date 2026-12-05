@@ -1,5 +1,6 @@
 // api/auth.js
 import { pool } from './_lib/db.js';
+import { optionalDisplayNameSchema } from './_lib/display-name.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -35,6 +36,12 @@ export default async function handler(req, res) {
     // -----------------------------------------------------
     if (pathname === '/auth/sync-user') {
       if (!privyUserId) return res.status(400).json({ error: 'privyUserId is required' });
+      const parsedName = optionalDisplayNameSchema.safeParse(name);
+      if (!parsedName.success) {
+        return res.status(400).json({
+          error: parsedName.error.issues[0]?.message ?? 'Invalid display name.',
+        });
+      }
       
       const result = await pool.query(
         `INSERT INTO users (privy_user_id, email, wallet_address, name, avatar_url)
@@ -46,7 +53,7 @@ export default async function handler(req, res) {
             name = COALESCE(EXCLUDED.name, users.name),
             avatar_url = COALESCE(EXCLUDED.avatar_url, users.avatar_url)
          RETURNING *, (xmax = 0) AS is_new_user`,
-        [privyUserId, email || null, walletAddress || null, name || null, avatarUrl || null]
+        [privyUserId, email || null, walletAddress || null, parsedName.data ?? null, avatarUrl || null]
       );
       
       const userRow = result.rows[0];

@@ -3,6 +3,7 @@
 import { Plan, SubscriptionAddOns, useSubscriptionStore } from '@/store/subscriptionStore';
 import { usePrivy } from '@privy-io/expo';
 import { useEffect } from 'react';
+import { apiRequest } from '@/lib/api';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 
@@ -18,7 +19,7 @@ export function useSubscription() {
 
     (async () => {
       try {
-        const res = await fetch(`${API_URL}/api/me?privyUserId=${user.id}`);
+        const res = await apiRequest(`${API_URL}/api/me?privyUserId=${user.id}`);
         if (!res.ok) return;
         const data = await res.json();
 

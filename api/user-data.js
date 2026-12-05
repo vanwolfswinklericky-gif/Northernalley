@@ -43,6 +43,7 @@ export default async function handler(req, res) {
       const result = await pool.query(
         `SELECT 
           u.id, u.privy_user_id, u.email, u.wallet_address, u.push_token,
+          u.name, u.avatar_url,
           s.plan, s.status, s.current_period_end, s.add_ons
          FROM users u
          LEFT JOIN subscriptions s ON s.user_id = u.id
@@ -71,6 +72,8 @@ export default async function handler(req, res) {
           privyUserId: row.privy_user_id,
           email: row.email,
           walletAddress: row.wallet_address,
+          name: row.name,
+          avatarUrl: row.avatar_url,
         },
         subscription: row.plan ? {
           plan: row.plan,

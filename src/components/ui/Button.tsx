@@ -2,7 +2,15 @@
 
 import { COLORS, RADIUS, TYPE } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent';
 
@@ -14,7 +22,8 @@ interface ButtonProps {
   loading?: boolean;
   icon?: keyof typeof Ionicons.glyphMap;
   small?: boolean;
-  style?: any;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
 }
 
 export function Button({
@@ -26,6 +35,7 @@ export function Button({
   icon,
   small,
   style,
+  testID,
 }: ButtonProps) {
   const isDisabled = disabled || loading;
 
@@ -49,6 +59,9 @@ export function Button({
     <Pressable
       onPress={isDisabled ? undefined : onPress}
       disabled={isDisabled}
+      testID={testID ?? `button-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+      accessibilityRole="button"
+      accessibilityLabel={label}
       style={({ pressed }) => [
         styles.base,
         { backgroundColor: bgColor },
@@ -87,14 +100,17 @@ export function Button({
 
 const styles = StyleSheet.create({
   base: {
-    height: 56,
+    minHeight: 56,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     borderRadius: RADIUS.full,
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
   },
   small: {
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 10,
     paddingHorizontal: 20,
     width: 'auto',
     alignSelf: 'flex-start',
@@ -105,8 +121,11 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
   },
   label: {
     ...TYPE.pill,
+    textAlign: 'center',
   },
 });

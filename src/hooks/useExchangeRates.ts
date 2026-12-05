@@ -2,6 +2,7 @@
 import { CURRENCIES } from '@/constants/currencies';
 import { usePlanStore } from '@/store/planStore';
 import { useQuery } from '@tanstack/react-query';
+import { apiRequest } from '@/lib/api';
 
 interface RateResponse {
   result: string;
@@ -10,7 +11,7 @@ interface RateResponse {
 }
 
 async function fetchRates(): Promise<Record<string, number>> {
-  const res = await fetch('https://open.er-api.com/v6/latest/USD');
+  const res = await apiRequest('https://open.er-api.com/v6/latest/USD');
   if (!res.ok) throw new Error('Failed to fetch exchange rates');
   
   const data: RateResponse = await res.json();
