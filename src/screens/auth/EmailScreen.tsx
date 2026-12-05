@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Screen } from '@/components/ui/Screen';
 import { COLORS, RADIUS } from '@/constants/theme';
 import { usePlanStore } from '@/store/planStore';
+import { apiRequest } from '@/lib/api';
 import { Ionicons } from '@expo/vector-icons';
 import { useLoginWithEmail, useLoginWithOAuth, usePrivy } from '@privy-io/expo';
 import { useRouter } from 'expo-router';
@@ -45,7 +46,7 @@ export function EmailScreen() {
     let active = true;
     const syncGoogleUser = async () => {
       try {
-        const res = await fetch(`${API_URL}/auth/sync-user`, {
+        const res = await apiRequest(`${API_URL}/auth/sync-user`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -92,7 +93,7 @@ export function EmailScreen() {
     try {
       const normalizedEmail = email.trim().toLowerCase();
 
-      const res = await fetch(`${API_URL}/auth/check-user`, {
+      const res = await apiRequest(`${API_URL}/auth/check-user`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalizedEmail }),
@@ -127,7 +128,7 @@ export function EmailScreen() {
     try {
       const normalizedEmail = email.trim().toLowerCase();
 
-      const res = await fetch(`${API_URL}/auth/verify-password`, {
+      const res = await apiRequest(`${API_URL}/auth/verify-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalizedEmail, password }),

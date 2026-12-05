@@ -104,10 +104,11 @@ const PLANS: PlanDef[] = [
 ];
 
 export function PlanScreen({ onBack, onContinue }: PlanScreenProps) {
-  const [selected, setSelected] = useState<'free' | 'starter' | 'pro' | 'premium'>('free');
   const [expanded, setExpanded] = useState<string | null>(null);
-  
-  const { addOns, toggleAddOn } = usePlanStore();
+  const selected = usePlanStore((state) => state.plan ?? 'free');
+  const addOns = usePlanStore((state) => state.addOns);
+  const toggleAddOn = usePlanStore((state) => state.toggleAddOn);
+  const setPlan = usePlanStore((state) => state.setPlan);
 
   const toggleExpand = (id: string) => {
     setExpanded((current) => (current === id ? null : id));
@@ -145,7 +146,12 @@ export function PlanScreen({ onBack, onContinue }: PlanScreenProps) {
 
         return (
           <View key={plan.id} style={styles.cardWrap}>
-            <Pressable onPress={() => setSelected(plan.id)}>
+            <Pressable
+              onPress={() => setPlan(plan.id)}
+              testID={`plan-${plan.id}`}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: isSelected }}
+            >
               <Container style={[styles.card, isSelected && styles.cardSelected]}>
                 {plan.recommended && (
                   <View style={styles.badge}>
@@ -185,6 +191,9 @@ export function PlanScreen({ onBack, onContinue }: PlanScreenProps) {
                     <Pressable 
                       style={[styles.inlineAddOnRow, addOns.extraBasket && styles.inlineAddOnRowActive]} 
                       onPress={() => toggleAddOn('extraBasket')}
+                      testID="addon-extra-basket"
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: addOns.extraBasket }}
                     >
                       <View style={{ flex: 1 }}>
                         <Text style={styles.addOnText}>Extra Basket</Text>
@@ -203,6 +212,9 @@ export function PlanScreen({ onBack, onContinue }: PlanScreenProps) {
                       ]} 
                       onPress={() => !isWeeklyDcaIncluded && toggleAddOn('weeklyDca')}
                       disabled={isWeeklyDcaIncluded}
+                      testID="addon-weekly-dca"
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: addOns.weeklyDca, disabled: isWeeklyDcaIncluded }}
                     >
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.addOnText, isWeeklyDcaIncluded && { textDecorationLine: 'line-through', color: COLORS.t3 }]}>
@@ -229,6 +241,9 @@ export function PlanScreen({ onBack, onContinue }: PlanScreenProps) {
                       ]}
                       onPress={() => !isPrioritySupportIncluded && toggleAddOn('prioritySupport')}
                       disabled={isPrioritySupportIncluded}
+                      testID="addon-priority-support"
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: addOns.prioritySupport, disabled: isPrioritySupportIncluded }}
                     >
                       <View style={{ flex: 1 }}>
                         <Text style={[
@@ -252,7 +267,12 @@ export function PlanScreen({ onBack, onContinue }: PlanScreenProps) {
                   </View>
                 )}
 
-                <Pressable onPress={() => toggleExpand(plan.id)} style={styles.expandRow}>
+                <Pressable
+                  onPress={() => toggleExpand(plan.id)}
+                  style={styles.expandRow}
+                  testID={`plan-details-${plan.id}`}
+                  accessibilityRole="button"
+                >
                   <Text style={styles.expandText}>{isExpanded ? 'Hide details' : 'See full details'}</Text>
                   <Ionicons name={isExpanded ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.accent} />
                 </Pressable>

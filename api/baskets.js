@@ -2,6 +2,7 @@
 
 import { parseUnits } from 'viem';
 import { verifyPrivyUser } from './_lib/auth-guard.js'; // <-- NEW IMPORT
+import { displayNameSchema } from './_lib/display-name.js'; // <-- NEW IMPORT
 import { normalizeBasketWeights } from './_lib/basket-weights.js';
 import { pool } from './_lib/db.js';
 import { executeSwapBatch } from './_lib/execute-swap.js';
@@ -251,7 +252,13 @@ export default async function handler(req, res) {
       const { name, coins } = body;
       
       // 2. VALIDATE INPUT
-      if (typeof name !== 'string' || name.trim().length < 2) {
+      const parsedName = displayNameSchema.safeParse(name);
+      if (!parsedName.success) {
+        return res.status(400).json({
+          error: parsedName.error.issues[0]?.message ?? 'Basket name must be at least 2 characters',
+        });
+      }
+      if (parsedName.data.length < 2) {
         return res.status(400).json({ error: 'Basket name must be at least 2 characters' });
       }
       if (!Array.isArray(coins) || coins.length === 0) {
@@ -278,7 +285,7 @@ export default async function handler(req, res) {
         `INSERT INTO baskets (name, description, type, owner_id, coins)
          VALUES ($1, $2, 'custom', $3, $4)
          RETURNING id, name, description, type, coins`,
-        [name.trim(), 'Custom basket', userId, JSON.stringify(coins)]
+        [parsedName.data, 'Custom basket', userId, JSON.stringify(coins)]
       );
 
       return res.status(201).json({ basket: inserted.rows[0] });

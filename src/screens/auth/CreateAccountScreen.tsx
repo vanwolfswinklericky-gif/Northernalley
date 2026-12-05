@@ -6,12 +6,14 @@ import { COLORS, RADIUS } from '@/constants/theme';
 import { usePlanStore } from '@/store/planStore';
 import { Ionicons } from '@expo/vector-icons';
 import { useLoginWithEmail } from '@privy-io/expo';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { apiRequest } from '@/lib/api';
+import { useNavigation, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 export function CreateAccountScreen({ onBack }: { onBack: () => void }) {
   const router = useRouter();
+  const navigation = useNavigation();
   const email = usePlanStore((s) => s.email);
 
   const [password, setPassword] = useState('');
@@ -19,8 +21,32 @@ export function CreateAccountScreen({ onBack }: { onBack: () => void }) {
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const allowNavigationRef = useRef(false);
 
   const { sendCode } = useLoginWithEmail();
+
+  useEffect(() => {
+    return navigation.addListener('beforeRemove', (event) => {
+      if ((!password && !confirm) || allowNavigationRef.current) return;
+
+      event.preventDefault();
+      Alert.alert(
+        'Leave registration?',
+        'Your password details will be lost if you leave this step.',
+        [
+          { text: 'Stay', style: 'cancel' },
+          {
+            text: 'Leave',
+            style: 'destructive',
+            onPress: () => {
+              allowNavigationRef.current = true;
+              navigation.dispatch(event.data.action);
+            },
+          },
+        ],
+      );
+    });
+  }, [confirm, navigation, password]);
 
   const checks: [string, boolean][] = [
     ['At least 8 characters', password.length >= 8],
@@ -41,7 +67,7 @@ export function CreateAccountScreen({ onBack }: { onBack: () => void }) {
     setError(null);
 
     try {
-      const res = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/auth/register-password`, {
+      const res = await apiRequest(`${process.env.EXPO_PUBLIC_API_URL}/auth/register-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -54,6 +80,7 @@ export function CreateAccountScreen({ onBack }: { onBack: () => void }) {
       }
 
       await sendCode({ email });
+      allowNavigationRef.current = true;
       router.replace({ pathname: '/(auth)/verify-otp', params: { flow: 'signup' } });
     } catch (err: any) {
       setError(err.message || 'Failed to create account.');
@@ -99,8 +126,16 @@ export function CreateAccountScreen({ onBack }: { onBack: () => void }) {
           secureTextEntry={!show}
           autoCapitalize="none"
           autoCorrect={false}
+          testID="registration-password"
         />
-        <Pressable onPress={() => setShow(!show)} hitSlop={12} style={styles.eyeBtn}>
+        <Pressable
+          onPress={() => setShow(!show)}
+          hitSlop={12}
+          style={styles.eyeBtn}
+          testID="toggle-password-visibility"
+          accessibilityRole="button"
+          accessibilityLabel={show ? 'Hide password' : 'Show password'}
+        >
           <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={22} color={COLORS.t3} />
         </Pressable>
       </View>
@@ -117,6 +152,7 @@ export function CreateAccountScreen({ onBack }: { onBack: () => void }) {
           secureTextEntry={!show}
           autoCapitalize="none"
           autoCorrect={false}
+          testID="registration-confirm-password"
         />
       </View>
       {confirm.length > 0 && !match && (
@@ -180,7 +216,8 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: COLORS.line,
     borderRadius: RADIUS.lg,
-    height: 56,
+    minHeight: 56,
+    paddingVertical: 8,
     paddingHorizontal: 16,
   },
   inputErrorBorder: {
@@ -190,7 +227,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 16,
     color: COLORS.t1,
-    height: '100%',
+    minHeight: 40,
   },
   eyeBtn: {
     padding: 8,

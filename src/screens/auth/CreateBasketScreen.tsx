@@ -6,6 +6,7 @@ import { Container } from '@/components/ui/Container';
 import { Screen } from '@/components/ui/Screen';
 import { COLORS, RADIUS } from '@/constants/theme';
 import { useCreateBasket } from '@/hooks/useBaskets';
+import { sanitizeDisplayName } from '@/utils/displayName';
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -27,7 +28,7 @@ export function CreateBasketScreen({ onBack, onCreated }: CreateBasketScreenProp
   const { mutate: createBasket, isPending, error } = useCreateBasket();
 
   const total = Object.values(weights).reduce((a, b) => a + b, 0);
-  const isValid = name.length >= 2 && Math.abs(total - 100) < 0.5;
+  const isValid = sanitizeDisplayName(name).length >= 2 && Math.abs(total - 100) < 0.5;
 
   const toggleCoin = (symbol: string) => {
     setWeights((prev) => {
@@ -51,7 +52,7 @@ export function CreateBasketScreen({ onBack, onCreated }: CreateBasketScreenProp
       .map(([symbol, weight]) => ({ symbol, weight: weight / 100 }));
 
     createBasket(
-      { name, coins },
+      { name: sanitizeDisplayName(name), coins },
       { onSuccess: onCreated }
     );
   };
@@ -82,7 +83,8 @@ export function CreateBasketScreen({ onBack, onCreated }: CreateBasketScreenProp
           onChangeText={setName}
           placeholder="e.g., My DeFi Picks"
           placeholderTextColor={COLORS.t3}
-          maxLength={30}
+          maxLength={200}
+          testID="custom-basket-name"
         />
       </Container>
 
@@ -97,7 +99,13 @@ export function CreateBasketScreen({ onBack, onCreated }: CreateBasketScreenProp
               <View key={symbol} style={[styles.coinRow, isSelected && styles.coinRowActive]}>
                 
                 {/* Selection Left Side */}
-                <Pressable onPress={() => toggleCoin(symbol)} style={styles.coinToggle}>
+                <Pressable
+                  onPress={() => toggleCoin(symbol)}
+                  style={styles.coinToggle}
+                  testID={`basket-toggle-${symbol}`}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: isSelected }}
+                >
                   <CoinBadge symbol={symbol} size={36} />
                   <Text style={[styles.coinSymbol, isSelected && styles.coinSymbolActive]}>
                     {symbol}
@@ -114,6 +122,7 @@ export function CreateBasketScreen({ onBack, onCreated }: CreateBasketScreenProp
                       keyboardType="number-pad"
                       maxLength={3}
                       selectTextOnFocus
+                      testID={`basket-weight-${symbol}`}
                     />
                     <Text style={styles.percent}>%</Text>
                   </View>

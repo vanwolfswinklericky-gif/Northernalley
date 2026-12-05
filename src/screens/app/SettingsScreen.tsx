@@ -13,6 +13,9 @@ import { useSubscription } from '@/hooks/useSubscription';
 import { registerForPushNotifications } from '@/lib/notifications';
 import { usePlanStore } from '@/store/planStore';
 import { usePortfolioStore } from '@/store/portfolioStore';
+import { truncateDisplayName } from '@/utils/displayName';
+import { apiRequest } from '@/lib/api';
+import { useReviewerAuthStore } from '@/store/reviewerAuthStore';
 import { Ionicons } from '@expo/vector-icons';
 import {
   getAllUserEmbeddedEthereumWallets,
@@ -44,6 +47,9 @@ export function SettingsScreen({
   onProfile, onWallet, onRecoveryPasscode, onAbout, onPolicies, onPlan, onSupport, onSignOut,
 }: SettingsScreenProps) {
   const { user, logout } = usePrivy();
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
+  const clearReviewerSession = useReviewerAuthStore((state) => state.clearSession);
+  const userId = reviewerSession?.userId ?? user?.id;
   const { plan, status, addOns } = useSubscription();
   const { rates, isLoading: ratesLoading, currency } = useExchangeRates();
   const { setCurrency, reset: clearPlan } = usePlanStore();
@@ -65,20 +71,22 @@ export function SettingsScreen({
 
   // 1. Fetch user data
   useEffect(() => {
-    if (!user?.id) return;
-    fetch(`${API_URL}/api/me?privyUserId=${user.id}`)
+    if (!userId) return;
+    apiRequest(`${API_URL}/api/me?privyUserId=${userId}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.user) {
           setDbUser({
             name: data.user.name || 'NorthernAlley User',
-            email: data.user.email || (user as any).email?.address || 'No email',
+            email: data.user.email ||
+              user?.linked_accounts.find((account) => account.type === 'email')?.address ||
+              'No email',
             avatarUrl: data.user.avatarUrl,
           });
         }
       })
       .catch(console.error);
-  }, [user]);
+  }, [userId, user?.linked_accounts]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -153,7 +161,7 @@ export function SettingsScreen({
       if (!user?.id) return;
       setNotif(false);
       try {
-        await fetch(`${API_URL}/api/register-push`, {
+        await apiRequest(`${API_URL}/api/register-push`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ privyUserId: user.id, pushToken: null }),
@@ -175,7 +183,7 @@ export function SettingsScreen({
 
     setLoadingPortal(true);
     try {
-      const res = await fetch(`${API_URL}/api/billing-portal`, {
+      const res = await apiRequest(`${API_URL}/api/billing-portal`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ privyUserId: user.id }),
@@ -201,12 +209,19 @@ export function SettingsScreen({
         text: 'Sign Out',
         style: 'destructive',
         onPress: async () => {
+          if (reviewerSession) {
+            clearReviewerSession();
+            clearPlan();
+            clearPortfolio();
+            onSignOut();
+            return;
+          }
           try {
-            if (user?.id) {
-              const response = await fetch(`${API_URL}/auth/signout`, {
+            if (userId) {
+              const response = await apiRequest(`${API_URL}/auth/signout`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ privyUserId: user.id }),
+                body: JSON.stringify({ privyUserId: userId }),
               });
               if (!response.ok) {
                 console.warn(`Server-side sign-out failed (HTTP ${response.status}).`);
@@ -254,6 +269,7 @@ export function SettingsScreen({
       <Container
         onPress={onProfile}
         style={styles.profileCard}
+        testID="settings-profile"
       >
         <View style={styles.avatar}>
           {dbUser?.avatarUrl ? (
@@ -263,8 +279,12 @@ export function SettingsScreen({
           )}
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.profileName}>{dbUser?.name || 'Loading...'}</Text>
-          <Text style={styles.profileEmail}>{dbUser?.email}</Text>
+          <Text style={styles.profileName} numberOfLines={1} ellipsizeMode="tail">
+            {truncateDisplayName(dbUser?.name || 'Loading...', 40)}
+          </Text>
+          <Text style={styles.profileEmail} numberOfLines={1} ellipsizeMode="tail">
+            {dbUser?.email}
+          </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={COLORS.accent} />
       </Container>

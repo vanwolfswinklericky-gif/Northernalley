@@ -41,8 +41,12 @@ export function AmountScreen({ onBack, onContinue }: AmountScreenProps) {
   const isPremium = plan === 'premium';
   const effectiveMax = isFree ? FREE_PLAN_MAX_AMOUNT : PAID_PLAN_MAX_AMOUNT;
 
-  const [isCustom, setIsCustom] = useState(false);
-  const [customValue, setCustomValue] = useState('');
+  const [isCustom, setIsCustom] = useState(
+    () => amount !== null && !AMOUNTS.includes(amount),
+  );
+  const [customValue, setCustomValue] = useState(
+    () => amount !== null && !AMOUNTS.includes(amount) ? String(amount) : '',
+  );
 
   const handleCustomChange = (text: string) => {
     const numericText = text.replace(/[^0-9]/g, '');
@@ -94,6 +98,9 @@ export function AmountScreen({ onBack, onContinue }: AmountScreenProps) {
             <Pressable
               style={[styles.freqBtn, frequency === 'monthly' && styles.freqBtnActive]}
               onPress={() => setFrequency('monthly')}
+              testID="frequency-monthly"
+              accessibilityRole="radio"
+              accessibilityState={{ selected: frequency === 'monthly' }}
             >
               <Text style={frequency === 'monthly' ? styles.freqTextActive : styles.freqText}>
                 Monthly
@@ -108,6 +115,9 @@ export function AmountScreen({ onBack, onContinue }: AmountScreenProps) {
               ]}
               onPress={() => addOns.weeklyDca && setFrequency('weekly')}
               disabled={!addOns.weeklyDca}
+              testID="frequency-weekly"
+              accessibilityRole="radio"
+              accessibilityState={{ selected: frequency === 'weekly', disabled: !addOns.weeklyDca }}
             >
               <Text
                 style={
@@ -130,6 +140,9 @@ export function AmountScreen({ onBack, onContinue }: AmountScreenProps) {
               ]}
               onPress={() => isPremium && setFrequency('daily')}
               disabled={!isPremium}
+              testID="frequency-daily"
+              accessibilityRole="radio"
+              accessibilityState={{ selected: frequency === 'daily', disabled: !isPremium }}
             >
               <Text
                 style={
@@ -168,6 +181,8 @@ export function AmountScreen({ onBack, onContinue }: AmountScreenProps) {
             <Pressable
               onPress={() => setIsCustom(true)}
               style={[styles.customCard, isCustom && styles.customCardSelected]}
+              testID="custom-amount-toggle"
+              accessibilityRole="button"
             >
               <Text style={[styles.customTitle, isCustom && { color: COLORS.accent }]}>Custom</Text>
               <Text style={styles.customSubtitle}>Set your own</Text>
@@ -193,6 +208,7 @@ export function AmountScreen({ onBack, onContinue }: AmountScreenProps) {
                   keyboardType="number-pad"
                   autoFocus
                   maxLength={6}
+                  testID="custom-amount-input"
                 />
               </View>
               
@@ -273,7 +289,8 @@ const styles = StyleSheet.create({
   },
   customCard: {
     flexBasis: '48%',
-    height: 104,
+    minHeight: 104,
+    paddingVertical: 16,
     borderRadius: RADIUS.xxl,
     backgroundColor: COLORS.soft,
     borderWidth: 2,

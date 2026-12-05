@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import { apiRequest } from '@/lib/api';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 
@@ -65,14 +66,17 @@ export async function registerForPushNotifications(
   try {
     const result = await Notifications.getExpoPushTokenAsync({ projectId });
     token = result.data;
-  } catch (error: any) {
-    console.warn('Failed to get push token:', error.message);
+  } catch (error: unknown) {
+    console.warn(
+      'Failed to get push token:',
+      error instanceof Error ? error.message : 'Unknown error',
+    );
     return null;
   }
 
   // Save the token to the backend
   try {
-    const response = await fetch(`${API_URL}/api/register-push`, {
+    const response = await apiRequest(`${API_URL}/api/register-push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ privyUserId, pushToken: token }),

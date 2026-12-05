@@ -21,6 +21,7 @@ interface TextInputProps {
   inputMode?: RNTextInputProps['inputMode'];
   textContentType?: RNTextInputProps['textContentType'];
   editable?: RNTextInputProps['editable'];
+  testID?: string;
 }
 
 export function TextInput({
@@ -39,6 +40,7 @@ export function TextInput({
   inputMode,
   textContentType,
   editable,
+  testID,
 }: TextInputProps) {
   const [focus, setFocus] = useState(false);
 
@@ -65,6 +67,8 @@ export function TextInput({
           inputMode={inputMode}
           textContentType={textContentType}
           editable={editable}
+          testID={testID ?? `input-${(label ?? placeholder ?? 'text').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+          accessibilityLabel={label ?? placeholder}
           onFocus={() => setFocus(true)}
           onBlur={() => setFocus(false)}
         />
@@ -97,7 +101,8 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: COLORS.line, // Default gray
     borderRadius: RADIUS.lg,
-    height: 56, // Taller for a premium feel
+    minHeight: 56,
+    paddingVertical: 8,
     paddingHorizontal: 16,
   },
   containerFocus: { 
@@ -108,7 +113,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    height: '100%',
+    minHeight: 40,
     fontSize: 16,
     color: COLORS.t1,
     fontWeight: '500',

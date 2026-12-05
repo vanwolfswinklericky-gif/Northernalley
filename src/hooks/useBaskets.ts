@@ -4,6 +4,8 @@ import { usePrivy } from '@privy-io/expo';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Basket } from '@/types/basket';
 import { parseBasketCoins } from '@/utils/parseBasketCoins';
+import { apiRequest } from '@/lib/api';
+import { useReviewerAuthStore } from '@/store/reviewerAuthStore';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 
@@ -18,11 +20,13 @@ interface BasketsResponse {
 
 export function useBaskets() {
   const { user } = usePrivy();
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
+  const userId = reviewerSession?.userId ?? user?.id;
 
   return useQuery({
-    queryKey: ['baskets', user?.id],
+    queryKey: ['baskets', userId],
     queryFn: async (): Promise<BasketsResponse> => {
-      const res = await fetch(`${API_URL}/api/baskets?privyUserId=${user!.id}`);
+      const res = await apiRequest(`${API_URL}/api/baskets?privyUserId=${userId}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: Omit<BasketsResponse, 'baskets'> & {
         baskets: (Omit<Basket, 'coins'> & { coins: unknown })[];
@@ -39,18 +43,23 @@ export function useBaskets() {
         })),
       };
     },
-    enabled: !!user?.id,
+    enabled: !!userId,
     staleTime: 60_000,
   });
 }
 
 export function useCreateBasket() {
   const { user } = usePrivy();
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (payload: { name: string; coins: { symbol: string; weight: number }[] }) => {
-      const res = await fetch(`${API_URL}/api/baskets?privyUserId=${user!.id}`, {
+      const userId = user?.id ?? reviewerSession?.userId;
+      if (!userId || reviewerSession) {
+        throw new Error('Basket changes are unavailable in App Review mode.');
+      }
+      const res = await apiRequest(`${API_URL}/api/baskets?privyUserId=${userId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -60,7 +69,7 @@ export function useCreateBasket() {
       return data.basket;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['baskets', user?.id] });
+      queryClient.invalidateQueries({ queryKey: ['baskets', user?.id ?? reviewerSession?.userId] });
     },
   });
 }

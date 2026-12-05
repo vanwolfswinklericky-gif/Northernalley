@@ -5,37 +5,36 @@ import { Container } from '@/components/ui/Container';
 import { Screen } from '@/components/ui/Screen';
 import { TextInput } from '@/components/ui/TextInput';
 import { COLORS, RADIUS, SPACING } from '@/constants/theme';
+import { useProfile } from '@/hooks/useProfile';
+import { sanitizeDisplayName } from '@/utils/displayName';
 import { Ionicons } from '@expo/vector-icons';
 import { usePrivy } from '@privy-io/expo';
 import { File } from 'expo-file-system';
 import { fetch as expoFetch } from 'expo/fetch';
 import * as ImagePicker from 'expo-image-picker';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 
-export function ProfileScreen({ onBack, onSignOut }: any) {
-  const { user, logout, getAccessToken } = usePrivy();
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  
-  const [loading, setLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
+interface ProfileScreenProps {
+  onBack: () => void;
+  onSignOut: () => void;
+}
 
-  // --- LIVE DATA FETCH ---
-  useEffect(() => {
-    if (!user?.id) return;
-    fetch(`${API_URL}/api/me?privyUserId=${user.id}`)
-      .then((res) => res.json())
-      .then((data) => {
-        setName(data.user?.name || '');
-        setAvatarUrl(data.user?.avatarUrl || null);
-        setEmail(data.user?.email || (user as any).email?.address || '');
-      })
-      .catch(console.error);
-  }, [user]);
+export function ProfileScreen({ onBack, onSignOut }: ProfileScreenProps) {
+  const { user, logout, getAccessToken } = usePrivy();
+  const [nameOverride, setName] = useState<string | null>(null);
+  const [emailOverride, setEmail] = useState<string | null>(null);
+  const [avatarOverride, setAvatarUrl] = useState<string | null | undefined>(undefined);
+  const [uploading, setUploading] = useState(false);
+  const { profileQuery, saveProfile, deleteProfile, isReviewer } = useProfile();
+
+  const name = nameOverride ?? sanitizeDisplayName(profileQuery.data?.name ?? '');
+  const email = emailOverride ?? profileQuery.data?.email ?? '';
+  const avatarUrl = avatarOverride === undefined
+    ? profileQuery.data?.avatarUrl ?? null
+    : avatarOverride;
 
   const pickImage = async () => {
     try {
@@ -95,19 +94,19 @@ export function ProfileScreen({ onBack, onSignOut }: any) {
 
   const handleSave = async () => {
     if (!user?.id) return;
-    setLoading(true);
     try {
-      await fetch(`${API_URL}/api/user`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ privyUserId: user.id, email, name, avatarUrl }),
+      await saveProfile.mutateAsync({
+        email,
+        name: sanitizeDisplayName(name),
+        avatarUrl,
       });
       Alert.alert('Success', 'Profile updated successfully.');
       onBack();
-    } catch {
-      Alert.alert('Error', 'Failed to update profile.');
-    } finally {
-      setLoading(false);
+    } catch (error) {
+      Alert.alert(
+        'Error',
+        error instanceof Error ? error.message : 'Failed to update profile.',
+      );
     }
   };
 
@@ -122,17 +121,15 @@ export function ProfileScreen({ onBack, onSignOut }: any) {
           style: 'destructive',
           onPress: async () => {
             if (!user?.id) return;
-            setLoading(true);
             try {
-              await fetch(`${API_URL}/api/delete-user`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ privyUserId: user.id }),
-              });
+              await deleteProfile.mutateAsync();
               await logout();
-            } catch {
-              Alert.alert('Error', 'Failed to delete account.');
-              setLoading(false);
+              onSignOut();
+            } catch (error) {
+              Alert.alert(
+                'Error',
+                error instanceof Error ? error.message : 'Failed to delete account.',
+              );
             }
           } 
         },
@@ -146,18 +143,47 @@ export function ProfileScreen({ onBack, onSignOut }: any) {
       title="Profile"
       footer={
         <View style={{ paddingBottom: 24 }}>
-          <Button label="Save Changes" loading={loading} onPress={handleSave} variant="accent" />
+          <Button
+            label="Save Changes"
+            loading={saveProfile.isPending}
+            disabled={isReviewer}
+            onPress={handleSave}
+            variant="accent"
+            testID="profile-save"
+          />
         </View>
       }
     >
+      {profileQuery.isLoading && (
+        <ActivityIndicator
+          color={COLORS.accent}
+          accessibilityLabel="Loading profile"
+          testID="profile-loading"
+        />
+      )}
+      {profileQuery.isError && (
+        <Text style={styles.loadError} accessibilityRole="alert">
+          {profileQuery.error instanceof Error
+            ? profileQuery.error.message
+            : 'Could not load profile details.'}
+        </Text>
+      )}
+
       {/* Avatar Section */}
       <View style={styles.avatarWrap}>
-        <Pressable onPress={pickImage} style={styles.avatar} disabled={uploading}>
+        <Pressable
+          onPress={pickImage}
+          style={styles.avatar}
+          disabled={uploading || isReviewer}
+          testID="profile-pick-avatar"
+          accessibilityRole="button"
+          accessibilityLabel="Change profile photo"
+        >
           {avatarUrl ? (
             <Image source={{ uri: avatarUrl }} style={styles.avatarImage} />
           ) : (
             <Text style={styles.avatarText}>
-              {name ? name.substring(0, 2).toUpperCase() : 'U'}
+              {name ? sanitizeDisplayName(name).substring(0, 2).toUpperCase() : 'U'}
             </Text>
           )}
           
@@ -170,7 +196,7 @@ export function ProfileScreen({ onBack, onSignOut }: any) {
             )}
           </View>
         </Pressable>
-        <Text style={styles.changePhotoText}>Tap to change photo</Text>
+        <Text style={styles.changePhotoText} numberOfLines={1}>Tap to change photo</Text>
       </View>
 
       {/* Input Form */}
@@ -181,6 +207,8 @@ export function ProfileScreen({ onBack, onSignOut }: any) {
           onChange={setName} 
           placeholder="John Doe" 
           autoCapitalize="words" 
+          maxLength={200}
+          testID="profile-name"
         />
         <TextInput 
           label="Email Address" 
@@ -189,7 +217,7 @@ export function ProfileScreen({ onBack, onSignOut }: any) {
           placeholder="you@example.com" 
           keyboardType="email-address" 
           autoCapitalize="none" 
-          editable={false} // Fixed: Prevents editing the email
+          editable={false}
         />
       </Container>
 
@@ -205,7 +233,8 @@ export function ProfileScreen({ onBack, onSignOut }: any) {
         <Button 
           label="Delete Account" 
           variant="danger" 
-          loading={loading} 
+          loading={deleteProfile.isPending} 
+          disabled={isReviewer}
           onPress={handleDeleteAccount} 
         />
       </Container>
@@ -214,6 +243,12 @@ export function ProfileScreen({ onBack, onSignOut }: any) {
 }
 
 const styles = StyleSheet.create({
+  loadError: {
+    color: COLORS.danger,
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: SPACING.s3,
+  },
   avatarWrap: { 
     alignItems: 'center', 
     marginBottom: SPACING.s5,

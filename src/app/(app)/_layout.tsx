@@ -2,15 +2,18 @@
 
 import { COLORS } from '@/constants/theme';
 import { Stack } from 'expo-router';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 
 export default function AppLayout() {
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: COLORS.bg },
-        animation: 'slide_from_right',
-      }}
-    />
+    <AppErrorBoundary>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: COLORS.bg },
+          animation: 'slide_from_right',
+        }}
+      />
+    </AppErrorBoundary>
   );
 }

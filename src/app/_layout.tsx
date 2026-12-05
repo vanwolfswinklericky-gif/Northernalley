@@ -15,7 +15,8 @@ import {
   useOnNeedsRecovery,
   usePrivy,
 } from '@privy-io/expo';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import NetInfo from '@react-native-community/netinfo';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import type { ReactNode } from 'react';
@@ -24,6 +25,11 @@ import { ActivityIndicator, AppState, StatusBar, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppUpdateModal } from '@/components/AppUpdateModal';
 import { usePortfolioStore } from '@/store/portfolioStore';
+import { NetworkStatusBanner } from '@/components/NetworkStatusBanner';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
+import { apiRequest } from '@/lib/api';
+import { useReviewerAuthStore } from '@/store/reviewerAuthStore';
+import { ReviewerModeBanner } from '@/components/ReviewerModeBanner';
 
 if (typeof (globalThis as any).crypto === 'undefined') (globalThis as any).crypto = {};
 if (typeof (globalThis as any).crypto.getRandomValues !== 'function') (globalThis as any).crypto.getRandomValues = Crypto.getRandomValues;
@@ -33,13 +39,32 @@ if (typeof (globalThis as any).crypto.subtle === 'undefined') (globalThis as any
 SplashScreen.preventAutoHideAsync().catch((error) => {
   console.warn('Unable to hold the splash screen:', error);
 });
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 2, staleTime: 30_000 } } });
+onlineManager.setEventListener((setOnline) =>
+  NetInfo.addEventListener((state) => {
+    setOnline(state.isConnected === true && state.isInternetReachable !== false);
+  }),
+);
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 2,
+      staleTime: 30_000,
+      networkMode: 'online',
+      refetchOnReconnect: true,
+    },
+    mutations: {
+      retry: false,
+      networkMode: 'always',
+    },
+  },
+});
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 const INACTIVITY_TIMEOUT_MS = 20 * 60 * 1000;
 
 async function clearRemotePushToken(privyUserId: string) {
   try {
-    const response = await fetch(`${API_URL}/auth/signout`, {
+    const response = await apiRequest(`${API_URL}/auth/signout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ privyUserId }),
@@ -54,6 +79,8 @@ async function clearRemotePushToken(privyUserId: string) {
 
 function InactivityLogout({ children }: { children: ReactNode }) {
   const { user, logout } = usePrivy();
+  const userId = user?.id;
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
   const resetPlan = usePlanStore((state) => state.reset);
   const clearPortfolio = usePortfolioStore((state) => state.clear);
   const lastActivityAtRef = useRef(0);
@@ -69,13 +96,14 @@ function InactivityLogout({ children }: { children: ReactNode }) {
       }
     };
 
-    if (!user?.id) {
+    if (!userId || (reviewerSession && reviewerSession.expiresAt > Date.now())) {
       clearTimer();
       lastActivityAtRef.current = 0;
       isLoggingOutRef.current = false;
       resetTimerRef.current = () => {};
       return;
     }
+    const activeUserId = userId;
 
     let active = true;
     lastActivityAtRef.current = Date.now();
@@ -100,7 +128,7 @@ function InactivityLogout({ children }: { children: ReactNode }) {
             await logout();
             resetPlan();
             clearPortfolio();
-            if (user) void clearRemotePushToken(user.id);
+            void clearRemotePushToken(activeUserId);
           } catch (error) {
             console.error('Automatic inactivity sign-out failed:', error);
             isLoggingOutRef.current = false;
@@ -123,7 +151,7 @@ function InactivityLogout({ children }: { children: ReactNode }) {
       appStateSubscription.remove();
       resetTimerRef.current = () => {};
     };
-  }, [user?.id, logout, resetPlan, clearPortfolio]);
+  }, [userId, reviewerSession, logout, resetPlan, clearPortfolio]);
 
   const recordActivity = () => {
     if (!user?.id || isLoggingOutRef.current) return;
@@ -140,11 +168,17 @@ function InactivityLogout({ children }: { children: ReactNode }) {
 
 function RootNavigator() {
   const { user, isReady } = usePrivy();
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
+  const reviewerAuthHydrated = useReviewerAuthStore((state) => state.hasHydrated);
+  const clearReviewerSession = useReviewerAuthStore((state) => state.clearSession);
   const wallet = useEmbeddedWallet();
   const setOnRecovered = useRecoveryStore((state) => state.setOnRecovered);
   const hasSyncedUserRef = useRef<string | null>(null);
 
-  const loggedIn = !!user;
+  const reviewerActive =
+    reviewerAuthHydrated &&
+    !!reviewerSession;
+  const loggedIn = !!user && !reviewerActive;
   const walletReady = isConnected(wallet);
   const walletAddress = user
     ? getAllUserEmbeddedEthereumWallets(user)[0]?.address
@@ -163,6 +197,15 @@ function RootNavigator() {
     },
   });
 
+  useEffect(() => {
+    if (!reviewerAuthHydrated || !reviewerSession) return;
+    const timer = setTimeout(
+      clearReviewerSession,
+      Math.max(0, reviewerSession.expiresAt - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [clearReviewerSession, reviewerAuthHydrated, reviewerSession]);
+
   // --- RACE CONDITION FIX: Sync Wallet on Login ---
   useEffect(() => {
     if (
@@ -176,7 +219,7 @@ function RootNavigator() {
 
       const syncWallet = async () => {
         try {
-          const userResponse = await fetch(`${API_URL}/auth/sync-user`, {
+          const userResponse = await apiRequest(`${API_URL}/auth/sync-user`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -189,7 +232,7 @@ function RootNavigator() {
             throw new Error(`User sync failed (HTTP ${userResponse.status}).`);
           }
 
-          const response = await fetch(`${API_URL}/auth/sync-wallet`, {
+          const response = await apiRequest(`${API_URL}/auth/sync-wallet`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -224,7 +267,7 @@ function RootNavigator() {
     frequency,
   ]);
 
-  if (!isReady) {
+  if (!isReady && !reviewerActive) {
     return (
       <View style={{ flex: 1, backgroundColor: COLORS.bg, justifyContent: 'center', alignItems: 'center' }}>
         <ActivityIndicator color={COLORS.accent} />
@@ -234,7 +277,7 @@ function RootNavigator() {
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.bg } }}>
-      <Stack.Protected guard={!loggedIn}>
+      <Stack.Protected guard={!loggedIn && !reviewerActive}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
 
@@ -246,7 +289,7 @@ function RootNavigator() {
         <Stack.Screen name="(auth)/create-passcode" />
       </Stack.Protected>
 
-      <Stack.Protected guard={loggedIn && walletReady}>
+      <Stack.Protected guard={(loggedIn && walletReady) || reviewerActive}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>
     </Stack>
@@ -255,6 +298,7 @@ function RootNavigator() {
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
 
   useEffect(() => {
     if (fontsLoaded) {
@@ -276,7 +320,11 @@ export default function RootLayout() {
         >
           <InactivityLogout>
             <AppUpdateModal />
-            <RootNavigator />
+            <NetworkStatusBanner />
+            {reviewerSession && <ReviewerModeBanner />}
+            <AppErrorBoundary>
+              <RootNavigator />
+            </AppErrorBoundary>
           </InactivityLogout>
         </PrivyProvider>
       </QueryClientProvider>

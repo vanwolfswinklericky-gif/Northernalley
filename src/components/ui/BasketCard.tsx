@@ -58,7 +58,12 @@ export function BasketCard({ basket, selected, onPress }: BasketCardProps) {
   const remainingWeight = normalizedCoins.slice(4).reduce((sum, c) => sum + c.weight, 0);
 
   return (
-    <Pressable onPress={onPress}>
+    <Pressable
+      onPress={onPress}
+      testID={`basket-${basket.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={`${basket.name}${selected ? ', selected' : ''}`}
+    >
       <View style={[styles.card, selected && styles.cardSelected]}>
         
         {/* Header Section */}

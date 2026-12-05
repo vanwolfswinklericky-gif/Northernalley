@@ -1,6 +1,8 @@
 // api/create-subscription.js
 
 import Stripe from 'stripe';
+import { z } from 'zod';
+import { getReviewerClaims } from './_lib/reviewer-auth.js';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
@@ -21,12 +23,31 @@ const DEPOSIT_FEE_RATE = 0.01;
 const FREE_PLAN_MAX_DEPOSIT = 1000;
 const MIN_DAILY_AMOUNT = 20;
 
+const checkoutRequestSchema = z.object({
+  privyUserId: z.string().min(1).max(255),
+  email: z.string().email().nullable().optional(),
+  plan: z.enum(['free', 'starter', 'pro', 'premium']).default('free'),
+  basketId: z.string().min(1).max(100).default('top20'),
+  amount: z.number().finite().positive().max(100_000).default(50),
+  frequency: z.enum(['monthly', 'weekly', 'daily']).default('monthly'),
+  addOns: z.object({
+    extraBasket: z.boolean().optional(),
+    weeklyDca: z.boolean().optional(),
+    customBasket: z.boolean().optional(),
+    prioritySupport: z.boolean().optional(),
+  }).default({}),
+  idempotencyKey: z.string().uuid(),
+}).strict();
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  if (await getReviewerClaims(req)) {
+    return res.status(403).json({ error: 'Reviewer sessions cannot create payments.' });
+  }
 
   if (process.env.NODE_ENV === 'production' && /^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY || '')) {
     return res.status(503).json({ error: 'Live payments are not configured.' });
@@ -38,18 +59,22 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: 'Stripe webhooks are not configured.' });
   }
 
+  const parsedBody = checkoutRequestSchema.safeParse(req.body || {});
+  if (!parsedBody.success) {
+    return res.status(400).json({
+      error: parsedBody.error.issues[0]?.message ?? 'Invalid checkout request.',
+    });
+  }
   const {
     privyUserId,
     email,
-    plan = 'free',
-    basketId = 'top20',
-    amount = 50,
-    frequency = 'monthly',
-    addOns = {},
-  } = req.body || {};
-
-  if (!privyUserId) return res.status(400).json({ error: 'privyUserId is required' });
-  if (amount <= 0) return res.status(400).json({ error: 'Investment amount must be greater than 0' });
+    plan,
+    basketId,
+    amount,
+    frequency,
+    addOns,
+    idempotencyKey,
+  } = parsedBody.data;
 
   // 1. Enforce Free plan cap
   if (plan === 'free' && amount > FREE_PLAN_MAX_DEPOSIT) {
@@ -76,7 +101,7 @@ export default async function handler(req, res) {
       const customer = await stripe.customers.create({
         email,
         metadata: { privyUserId },
-      });
+      }, { idempotencyKey: `customer_${idempotencyKey}` });
       const one_time_items = [
         {
           price_data: {
@@ -122,7 +147,7 @@ export default async function handler(req, res) {
             frequency,
           },
         },
-      });
+      }, { idempotencyKey: `checkout_${idempotencyKey}` });
 
       return res.status(200).json({ url: session.url, sessionId: session.id });
     }
@@ -171,7 +196,7 @@ export default async function handler(req, res) {
     const customer = await stripe.customers.create({
       email,
       metadata: { privyUserId },
-    });
+    }, { idempotencyKey: `customer_${idempotencyKey}` });
 
     const session = await stripe.checkout.sessions.create({
       customer: customer.id,
@@ -195,7 +220,7 @@ export default async function handler(req, res) {
         frequency,
         addOns: selectedAddOns.join(','),
       },
-    });
+    }, { idempotencyKey: `checkout_${idempotencyKey}` });
 
     res.status(200).json({ url: session.url, sessionId: session.id });
   } catch (error) {
