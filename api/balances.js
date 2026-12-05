@@ -1,5 +1,6 @@
 import { pool } from './_lib/db.js';
 import { resolveToken } from './_lib/swap.js';
+import { checkReviewerReadAccess } from './_lib/reviewer-auth.js';
 
 const COIN_IDS = {
   ADA: 'cardano',
@@ -108,6 +109,10 @@ export default async function handler(req, res) {
 
   const { privyUserId } = req.query;
   if (!privyUserId) return res.status(400).json({ error: 'privyUserId required' });
+  const reviewerAccessError = await checkReviewerReadAccess(req, String(privyUserId));
+  if (reviewerAccessError) {
+    return res.status(reviewerAccessError.status).json({ error: reviewerAccessError.error });
+  }
 
   try {
     const userResult = await pool.query(

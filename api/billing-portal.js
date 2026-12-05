@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { pool } from './_lib/db.js';
+import { getReviewerClaims } from './_lib/reviewer-auth.js';
 
 let _stripe = null;
 function getStripe() {
@@ -14,6 +15,9 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  if (await getReviewerClaims(req)) {
+    return res.status(403).json({ error: 'Reviewer sessions cannot manage billing.' });
+  }
 
   const { privyUserId } = req.body || {};
   if (!privyUserId) return res.status(400).json({ error: 'Missing privyUserId' });

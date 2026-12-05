@@ -3,6 +3,7 @@
 import { usePrivy } from '@privy-io/expo';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/api';
+import { useReviewerAuthStore } from '@/store/reviewerAuthStore';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 
@@ -29,11 +30,13 @@ async function fetchTransactions(
 
 export function useTransactions(type?: string) {
   const { user } = usePrivy();
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
+  const userId = reviewerSession?.userId ?? user?.id;
 
   return useQuery({
-    queryKey: ['transactions', user?.id, type],
-    queryFn: () => fetchTransactions(user!.id, type),
-    enabled: !!user?.id,
+    queryKey: ['transactions', userId, type],
+    queryFn: () => fetchTransactions(userId!, type),
+    enabled: !!userId,
     staleTime: 30_000,
     refetchInterval: 60_000,
   });

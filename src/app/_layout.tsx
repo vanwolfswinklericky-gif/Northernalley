@@ -28,6 +28,8 @@ import { usePortfolioStore } from '@/store/portfolioStore';
 import { NetworkStatusBanner } from '@/components/NetworkStatusBanner';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { apiRequest } from '@/lib/api';
+import { useReviewerAuthStore } from '@/store/reviewerAuthStore';
+import { ReviewerModeBanner } from '@/components/ReviewerModeBanner';
 
 if (typeof (globalThis as any).crypto === 'undefined') (globalThis as any).crypto = {};
 if (typeof (globalThis as any).crypto.getRandomValues !== 'function') (globalThis as any).crypto.getRandomValues = Crypto.getRandomValues;
@@ -78,6 +80,7 @@ async function clearRemotePushToken(privyUserId: string) {
 function InactivityLogout({ children }: { children: ReactNode }) {
   const { user, logout } = usePrivy();
   const userId = user?.id;
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
   const resetPlan = usePlanStore((state) => state.reset);
   const clearPortfolio = usePortfolioStore((state) => state.clear);
   const lastActivityAtRef = useRef(0);
@@ -93,7 +96,7 @@ function InactivityLogout({ children }: { children: ReactNode }) {
       }
     };
 
-    if (!userId) {
+    if (!userId || (reviewerSession && reviewerSession.expiresAt > Date.now())) {
       clearTimer();
       lastActivityAtRef.current = 0;
       isLoggingOutRef.current = false;
@@ -148,7 +151,7 @@ function InactivityLogout({ children }: { children: ReactNode }) {
       appStateSubscription.remove();
       resetTimerRef.current = () => {};
     };
-  }, [userId, logout, resetPlan, clearPortfolio]);
+  }, [userId, reviewerSession, logout, resetPlan, clearPortfolio]);
 
   const recordActivity = () => {
     if (!user?.id || isLoggingOutRef.current) return;
@@ -165,11 +168,17 @@ function InactivityLogout({ children }: { children: ReactNode }) {
 
 function RootNavigator() {
   const { user, isReady } = usePrivy();
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
+  const reviewerAuthHydrated = useReviewerAuthStore((state) => state.hasHydrated);
+  const clearReviewerSession = useReviewerAuthStore((state) => state.clearSession);
   const wallet = useEmbeddedWallet();
   const setOnRecovered = useRecoveryStore((state) => state.setOnRecovered);
   const hasSyncedUserRef = useRef<string | null>(null);
 
-  const loggedIn = !!user;
+  const reviewerActive =
+    reviewerAuthHydrated &&
+    !!reviewerSession;
+  const loggedIn = !!user && !reviewerActive;
   const walletReady = isConnected(wallet);
   const walletAddress = user
     ? getAllUserEmbeddedEthereumWallets(user)[0]?.address
@@ -187,6 +196,15 @@ function RootNavigator() {
       setOnRecovered(onRecovered);
     },
   });
+
+  useEffect(() => {
+    if (!reviewerAuthHydrated || !reviewerSession) return;
+    const timer = setTimeout(
+      clearReviewerSession,
+      Math.max(0, reviewerSession.expiresAt - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [clearReviewerSession, reviewerAuthHydrated, reviewerSession]);
 
   // --- RACE CONDITION FIX: Sync Wallet on Login ---
   useEffect(() => {
@@ -249,7 +267,7 @@ function RootNavigator() {
     frequency,
   ]);
 
-  if (!isReady) {
+  if (!isReady && !reviewerActive) {
     return (
       <View style={{ flex: 1, backgroundColor: COLORS.bg, justifyContent: 'center', alignItems: 'center' }}>
         <ActivityIndicator color={COLORS.accent} />
@@ -259,7 +277,7 @@ function RootNavigator() {
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.bg } }}>
-      <Stack.Protected guard={!loggedIn}>
+      <Stack.Protected guard={!loggedIn && !reviewerActive}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
 
@@ -271,7 +289,7 @@ function RootNavigator() {
         <Stack.Screen name="(auth)/create-passcode" />
       </Stack.Protected>
 
-      <Stack.Protected guard={loggedIn && walletReady}>
+      <Stack.Protected guard={(loggedIn && walletReady) || reviewerActive}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>
     </Stack>
@@ -280,6 +298,7 @@ function RootNavigator() {
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
 
   useEffect(() => {
     if (fontsLoaded) {
@@ -302,6 +321,7 @@ export default function RootLayout() {
           <InactivityLogout>
             <AppUpdateModal />
             <NetworkStatusBanner />
+            {reviewerSession && <ReviewerModeBanner />}
             <AppErrorBoundary>
               <RootNavigator />
             </AppErrorBoundary>

@@ -15,6 +15,7 @@ import { usePlanStore } from '@/store/planStore';
 import { usePortfolioStore } from '@/store/portfolioStore';
 import { truncateDisplayName } from '@/utils/displayName';
 import { apiRequest } from '@/lib/api';
+import { useReviewerAuthStore } from '@/store/reviewerAuthStore';
 import { Ionicons } from '@expo/vector-icons';
 import {
   getAllUserEmbeddedEthereumWallets,
@@ -46,6 +47,9 @@ export function SettingsScreen({
   onProfile, onWallet, onRecoveryPasscode, onAbout, onPolicies, onPlan, onSupport, onSignOut,
 }: SettingsScreenProps) {
   const { user, logout } = usePrivy();
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
+  const clearReviewerSession = useReviewerAuthStore((state) => state.clearSession);
+  const userId = reviewerSession?.userId ?? user?.id;
   const { plan, status, addOns } = useSubscription();
   const { rates, isLoading: ratesLoading, currency } = useExchangeRates();
   const { setCurrency, reset: clearPlan } = usePlanStore();
@@ -67,20 +71,22 @@ export function SettingsScreen({
 
   // 1. Fetch user data
   useEffect(() => {
-    if (!user?.id) return;
-    apiRequest(`${API_URL}/api/me?privyUserId=${user.id}`)
+    if (!userId) return;
+    apiRequest(`${API_URL}/api/me?privyUserId=${userId}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.user) {
           setDbUser({
             name: data.user.name || 'NorthernAlley User',
-            email: data.user.email || (user as any).email?.address || 'No email',
+            email: data.user.email ||
+              user?.linked_accounts.find((account) => account.type === 'email')?.address ||
+              'No email',
             avatarUrl: data.user.avatarUrl,
           });
         }
       })
       .catch(console.error);
-  }, [user]);
+  }, [userId, user?.linked_accounts]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -203,12 +209,19 @@ export function SettingsScreen({
         text: 'Sign Out',
         style: 'destructive',
         onPress: async () => {
+          if (reviewerSession) {
+            clearReviewerSession();
+            clearPlan();
+            clearPortfolio();
+            onSignOut();
+            return;
+          }
           try {
-            if (user?.id) {
+            if (userId) {
               const response = await apiRequest(`${API_URL}/auth/signout`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ privyUserId: user.id }),
+                body: JSON.stringify({ privyUserId: userId }),
               });
               if (!response.ok) {
                 console.warn(`Server-side sign-out failed (HTTP ${response.status}).`);

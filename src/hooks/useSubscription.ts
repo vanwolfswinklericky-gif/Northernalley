@@ -4,23 +4,26 @@ import { Plan, SubscriptionAddOns, useSubscriptionStore } from '@/store/subscrip
 import { usePrivy } from '@privy-io/expo';
 import { useEffect } from 'react';
 import { apiRequest } from '@/lib/api';
+import { useReviewerAuthStore } from '@/store/reviewerAuthStore';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 
 export function useSubscription() {
   const { user } = usePrivy();
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
+  const userId = reviewerSession?.userId ?? user?.id;
   const { plan, status, addOns, setSubscription, setLoading, clear, isLoading } = useSubscriptionStore();
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!userId) return;
 
     let cancelled = false;
     setLoading(true);
 
     (async () => {
       try {
-        const res = await apiRequest(`${API_URL}/api/me?privyUserId=${user.id}`);
-        if (!res.ok) return;
+        const res = await apiRequest(`${API_URL}/api/me?privyUserId=${userId}`);
+        if (!res.ok) throw new Error(`Subscription request failed (HTTP ${res.status}).`);
         const data = await res.json();
 
         if (!cancelled && data.subscription) {
@@ -43,7 +46,7 @@ export function useSubscription() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, setSubscription, setLoading, clear]);
+  }, [userId, setSubscription, setLoading, clear]);
 
   return { plan, status, addOns, isLoading };
 }

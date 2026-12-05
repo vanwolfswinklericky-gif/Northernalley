@@ -3,6 +3,7 @@ import { put } from '@vercel/blob';
 import { verifyPrivyUser } from './_lib/auth-guard.js';
 import { pool } from './_lib/db.js';
 import { optionalDisplayNameSchema } from './_lib/display-name.js';
+import { getReviewerClaims } from './_lib/reviewer-auth.js';
 
 // Disable body parsing so we can handle multipart/form-data for uploads
 export const config = {
@@ -15,6 +16,9 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
+  if (await getReviewerClaims(req)) {
+    return res.status(403).json({ error: 'Reviewer sessions cannot change account data.' });
+  }
 
   const { pathname } = new URL(req.url, `https://${req.headers.host}`);
 

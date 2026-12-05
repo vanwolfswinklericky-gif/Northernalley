@@ -28,7 +28,7 @@ export function ProfileScreen({ onBack, onSignOut }: ProfileScreenProps) {
   const [emailOverride, setEmail] = useState<string | null>(null);
   const [avatarOverride, setAvatarUrl] = useState<string | null | undefined>(undefined);
   const [uploading, setUploading] = useState(false);
-  const { profileQuery, saveProfile, deleteProfile } = useProfile();
+  const { profileQuery, saveProfile, deleteProfile, isReviewer } = useProfile();
 
   const name = nameOverride ?? sanitizeDisplayName(profileQuery.data?.name ?? '');
   const email = emailOverride ?? profileQuery.data?.email ?? '';
@@ -146,6 +146,7 @@ export function ProfileScreen({ onBack, onSignOut }: ProfileScreenProps) {
           <Button
             label="Save Changes"
             loading={saveProfile.isPending}
+            disabled={isReviewer}
             onPress={handleSave}
             variant="accent"
             testID="profile-save"
@@ -173,7 +174,7 @@ export function ProfileScreen({ onBack, onSignOut }: ProfileScreenProps) {
         <Pressable
           onPress={pickImage}
           style={styles.avatar}
-          disabled={uploading}
+          disabled={uploading || isReviewer}
           testID="profile-pick-avatar"
           accessibilityRole="button"
           accessibilityLabel="Change profile photo"
@@ -216,7 +217,7 @@ export function ProfileScreen({ onBack, onSignOut }: ProfileScreenProps) {
           placeholder="you@example.com" 
           keyboardType="email-address" 
           autoCapitalize="none" 
-          editable={false} // Fixed: Prevents editing the email
+          editable={false}
         />
       </Container>
 
@@ -233,6 +234,7 @@ export function ProfileScreen({ onBack, onSignOut }: ProfileScreenProps) {
           label="Delete Account" 
           variant="danger" 
           loading={deleteProfile.isPending} 
+          disabled={isReviewer}
           onPress={handleDeleteAccount} 
         />
       </Container>

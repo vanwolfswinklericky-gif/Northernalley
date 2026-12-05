@@ -2,6 +2,7 @@ import { usePrivy } from '@privy-io/expo';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { apiRequest } from '@/lib/api';
+import { useReviewerAuthStore } from '@/store/reviewerAuthStore';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 
@@ -21,7 +22,8 @@ const messageResponseSchema = z.object({
 export function useProfile() {
   const { user } = usePrivy();
   const queryClient = useQueryClient();
-  const userId = user?.id;
+  const reviewerSession = useReviewerAuthStore((state) => state.session);
+  const userId = reviewerSession?.userId ?? user?.id;
 
   const profileQuery = useQuery({
     queryKey: ['profile', userId],
@@ -70,5 +72,10 @@ export function useProfile() {
     onSuccess: () => queryClient.removeQueries({ queryKey: ['profile', userId] }),
   });
 
-  return { profileQuery, saveProfile, deleteProfile };
+  return {
+    profileQuery,
+    saveProfile,
+    deleteProfile,
+    isReviewer: !!reviewerSession,
+  };
 }

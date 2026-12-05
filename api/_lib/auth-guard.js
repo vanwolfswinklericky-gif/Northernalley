@@ -1,6 +1,7 @@
 // api/_lib/auth-guard.js
 
 import { PrivyClient } from '@privy-io/server-auth';
+import { verifyReviewerToken } from './reviewer-auth.js';
 
 const privy = new PrivyClient(
   process.env.PRIVY_APP_ID,
@@ -19,6 +20,14 @@ export async function verifyPrivyUser(req) {
   }
 
   const token = authHeader.replace('Bearer ', '');
+
+  const reviewer = await verifyReviewerToken(token);
+  if (reviewer) {
+    if (req.method !== 'GET') {
+      throw new Error('Reviewer sessions are read-only.');
+    }
+    return reviewer.userId;
+  }
 
   try {
     const claims = await privy.verifyAuthToken(token);

@@ -1,6 +1,7 @@
 // api/auth.js
 import { pool } from './_lib/db.js';
 import { optionalDisplayNameSchema } from './_lib/display-name.js';
+import { getReviewerClaims } from './_lib/reviewer-auth.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -8,6 +9,9 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ message: 'Method not allowed' });
+  if (await getReviewerClaims(req)) {
+    return res.status(403).json({ error: 'Reviewer sessions cannot change authentication settings.' });
+  }
 
   const { pathname } = new URL(req.url, `https://${req.headers.host}`);
   let body = req.body;

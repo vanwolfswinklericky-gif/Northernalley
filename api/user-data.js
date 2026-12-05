@@ -1,5 +1,6 @@
 // api/user-data.js
 import { pool } from './_lib/db.js';
+import { checkReviewerReadAccess } from './_lib/reviewer-auth.js';
 
 export default async function handler(req, res) {
   // Set CORS headers globally for this combined function
@@ -37,6 +38,10 @@ export default async function handler(req, res) {
     const privyUserId = req.query.privyUserId;
     if (!privyUserId) {
       return res.status(400).json({ error: 'privyUserId is required' });
+    }
+    const reviewerAccessError = await checkReviewerReadAccess(req, String(privyUserId));
+    if (reviewerAccessError) {
+      return res.status(reviewerAccessError.status).json({ error: reviewerAccessError.error });
     }
 
     try {
