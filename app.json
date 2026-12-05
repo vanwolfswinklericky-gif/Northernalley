@@ -6,7 +6,6 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "newArchEnabled": false,
     "icon": "./assets/images/icon.png",
     "web": {
       "favicon": "./assets/images/favicon.png"
@@ -25,12 +24,15 @@
       "package": "com.northernalley.app",
       "icon": "./assets/images/icon.png",
       "googleServicesFile": "./google-services.json",
-      "permissions": ["android.permission.POST_NOTIFICATIONS"],
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-foreground.png",
         "backgroundColor": "#500697"
-      }
+      },
+      "versionCode": 1
     },
     "plugins": [
       "expo-router",
@@ -58,7 +60,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#000000"
         }
-      ]
+      ],
+      "./plugins/withAndroidReleaseSigning"
     ],
     "experiments": {
       "typedRoutes": false

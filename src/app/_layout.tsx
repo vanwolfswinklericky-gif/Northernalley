@@ -100,7 +100,7 @@ function InactivityLogout({ children }: { children: ReactNode }) {
             await logout();
             resetPlan();
             clearPortfolio();
-            void clearRemotePushToken(user.id);
+            if (user) void clearRemotePushToken(user.id);
           } catch (error) {
             console.error('Automatic inactivity sign-out failed:', error);
             isLoggingOutRef.current = false;
