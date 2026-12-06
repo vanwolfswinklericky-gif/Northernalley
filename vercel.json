@@ -17,6 +17,7 @@
     { "source": "/auth/sync-user", "destination": "/api/auth" },
     { "source": "/auth/sync-wallet", "destination": "/api/auth" },
     { "source": "/auth/signout", "destination": "/api/auth" },
+    { "source": "/api/reviewer-login", "destination": "/api/auth" },
     { "source": "/api/hello", "destination": "/api/user-data" },
     { "source": "/api/me", "destination": "/api/user-data" },
     { "source": "/api/upload-avatar", "destination": "/api/user" },
