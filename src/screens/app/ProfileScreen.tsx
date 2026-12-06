@@ -28,7 +28,13 @@ export function ProfileScreen({ onBack, onSignOut }: ProfileScreenProps) {
   const [emailOverride, setEmail] = useState<string | null>(null);
   const [avatarOverride, setAvatarUrl] = useState<string | null | undefined>(undefined);
   const [uploading, setUploading] = useState(false);
-  const { profileQuery, saveProfile, deleteProfile, isReviewer } = useProfile();
+  const {
+    profileQuery,
+    saveProfile,
+    accountClosureQuery,
+    deleteProfile,
+    isReviewer,
+  } = useProfile();
 
   const name = nameOverride ?? sanitizeDisplayName(profileQuery.data?.name ?? '');
   const email = emailOverride ?? profileQuery.data?.email ?? '';
@@ -113,7 +119,7 @@ export function ProfileScreen({ onBack, onSignOut }: ProfileScreenProps) {
   const handleDeleteAccount = () => {
     Alert.alert(
       'Delete Account',
-      'This action is permanent and cannot be undone. All your data will be lost.',
+      'Before closing your account, transfer all Base ETH and ERC-20 tokens out of your wallet. This check does not cover NFTs or assets on other networks. Account deletion is permanent.',
       [
         { text: 'Cancel', style: 'cancel' },
         { 
@@ -228,14 +234,52 @@ export function ProfileScreen({ onBack, onSignOut }: ProfileScreenProps) {
           <Text style={styles.dangerTitle}>Danger Zone</Text>
         </View>
         <Text style={styles.dangerText}>
-          Once you delete your account, there is no going back. Please be certain.
+          Before deleting, transfer all Base ETH and ERC-20 tokens out of your wallet. This check does not cover NFTs or assets on other networks.
         </Text>
+        {!isReviewer && accountClosureQuery.isLoading && (
+          <View style={styles.closureStatus}>
+            <ActivityIndicator
+              color={COLORS.accent}
+              accessibilityLabel="Checking wallet balance"
+              testID="account-closure-check-loading"
+            />
+            <Text style={styles.closureStatusText}>Checking your Base wallet...</Text>
+          </View>
+        )}
+        {!isReviewer && accountClosureQuery.isError && (
+          <View style={styles.closureStatus}>
+            <Text style={styles.closureError} accessibilityRole="alert">
+              {accountClosureQuery.error instanceof Error
+                ? accountClosureQuery.error.message
+                : 'Could not verify your wallet balance.'}
+            </Text>
+            <Pressable
+              onPress={() => accountClosureQuery.refetch()}
+              accessibilityRole="button"
+              accessibilityLabel="Check wallet balance again"
+              testID="account-closure-check-retry"
+            >
+              <Text style={styles.closureRetry}>Check again</Text>
+            </Pressable>
+          </View>
+        )}
+        {!isReviewer && accountClosureQuery.data && !accountClosureQuery.data.canClose && (
+          <Text style={styles.closureError} accessibilityRole="alert">
+            Your Base wallet still has funds. Transfer all ETH and ERC-20 tokens out before deleting your account.
+          </Text>
+        )}
         <Button 
           label="Delete Account" 
           variant="danger" 
           loading={deleteProfile.isPending} 
-          disabled={isReviewer}
+          disabled={
+            isReviewer ||
+            accountClosureQuery.isLoading ||
+            accountClosureQuery.isError ||
+            accountClosureQuery.data?.canClose !== true
+          }
           onPress={handleDeleteAccount} 
+          testID="profile-delete-account"
         />
       </Container>
     </Screen>
@@ -330,5 +374,26 @@ const styles = StyleSheet.create({
     marginBottom: 16, 
     lineHeight: 18, 
     opacity: 0.8 
+  },
+  closureStatus: {
+    alignItems: 'flex-start',
+    gap: SPACING.s2,
+    marginBottom: SPACING.s3,
+  },
+  closureStatusText: {
+    color: COLORS.t2,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  closureError: {
+    color: COLORS.danger,
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: SPACING.s3,
+  },
+  closureRetry: {
+    color: COLORS.accent,
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

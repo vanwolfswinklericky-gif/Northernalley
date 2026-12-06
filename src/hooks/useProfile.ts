@@ -19,8 +19,16 @@ const messageResponseSchema = z.object({
   error: z.string().optional(),
 });
 
+const accountClosureResponseSchema = z.object({
+  canClose: z.boolean(),
+  wallet: z.object({
+    hasNativeBalance: z.boolean(),
+    erc20Count: z.number().int().nonnegative(),
+  }),
+});
+
 export function useProfile() {
-  const { user } = usePrivy();
+  const { user, getAccessToken } = usePrivy();
   const queryClient = useQueryClient();
   const reviewerSession = useReviewerAuthStore((state) => state.session);
   const userId = reviewerSession?.userId ?? user?.id;
@@ -56,25 +64,58 @@ export function useProfile() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['profile', userId] }),
   });
 
+  const accountClosureQuery = useQuery({
+    queryKey: ['account-closure', userId],
+    enabled: !!userId && !reviewerSession,
+    queryFn: async () => {
+      const accessToken = await getAccessToken();
+      if (!accessToken) throw new Error('Please sign in again to check your wallet.');
+
+      const response = await apiRequest(`${API_URL}/api/delete-user`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        const parsedError = messageResponseSchema.safeParse(payload);
+        throw new Error(
+          parsedError.success && parsedError.data.error
+            ? parsedError.data.error
+            : `Wallet check failed (HTTP ${response.status}).`,
+        );
+      }
+
+      const parsed = accountClosureResponseSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('The server returned an invalid wallet check response.');
+      return parsed.data;
+    },
+    staleTime: 0,
+  });
+
   const deleteProfile = useMutation({
     mutationFn: async () => {
+      const accessToken = await getAccessToken();
+      if (!accessToken) throw new Error('Please sign in again to close your account.');
+
       const response = await apiRequest(`${API_URL}/api/delete-user`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ privyUserId: userId }),
-      });
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }, { queueIfOffline: false });
       const parsed = messageResponseSchema.safeParse(await response.json());
       if (!parsed.success) throw new Error('The server returned an invalid delete response.');
       if (!response.ok) {
         throw new Error(parsed.data.error || `Account deletion failed (HTTP ${response.status}).`);
       }
     },
-    onSuccess: () => queryClient.removeQueries({ queryKey: ['profile', userId] }),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ['profile', userId] });
+      queryClient.removeQueries({ queryKey: ['account-closure', userId] });
+    },
   });
 
   return {
     profileQuery,
     saveProfile,
+    accountClosureQuery,
     deleteProfile,
     isReviewer: !!reviewerSession,
   };

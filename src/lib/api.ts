@@ -19,19 +19,28 @@ export class ReviewerReadOnlyError extends Error {
   }
 }
 
+interface ApiRequestOptions {
+  queueIfOffline?: boolean;
+}
+
 export async function apiRequest(
   url: string,
   init: RequestInit = {},
+  options: ApiRequestOptions = {},
 ): Promise<Response> {
   const reviewerSession = useReviewerAuthStore.getState().session;
   const method = init.method?.toUpperCase() ?? 'GET';
-  if (reviewerSession && method !== 'GET' && url !== `${API_ORIGIN}/api/reviewer-auth`) {
+  const shouldQueueOffline =
+    options.queueIfOffline !== false &&
+    method !== 'GET' &&
+    url !== `${API_ORIGIN}/api/reviewer-login`;
+  if (reviewerSession && method !== 'GET' && url !== `${API_ORIGIN}/api/reviewer-login`) {
     throw new ReviewerReadOnlyError();
   }
 
   const network = await NetInfo.fetch();
   if (network.isConnected !== true || network.isInternetReachable === false) {
-    if (method !== 'GET' && url !== `${API_ORIGIN}/api/reviewer-auth`) {
+    if (shouldQueueOffline) {
       queueMutation(url, init);
       throw new OfflineMutationError();
     }
@@ -50,7 +59,7 @@ export async function apiRequest(
   try {
     return await fetch(url, { ...init, headers });
   } catch (error) {
-    if (method !== 'GET' && url !== `${API_ORIGIN}/api/reviewer-auth`) {
+    if (shouldQueueOffline) {
       queueMutation(url, init);
       throw new OfflineMutationError();
     }

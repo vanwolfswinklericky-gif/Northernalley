@@ -4,6 +4,7 @@ import { verifyPrivyUser } from './_lib/auth-guard.js';
 import { pool } from './_lib/db.js';
 import { optionalDisplayNameSchema } from './_lib/display-name.js';
 import { getReviewerClaims } from './_lib/reviewer-auth.js';
+import { inspectBaseWalletFunds } from './_lib/wallet-funds.js';
 
 // Disable body parsing so we can handle multipart/form-data for uploads
 export const config = {
@@ -12,7 +13,7 @@ export const config = {
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, GET, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
@@ -69,33 +70,98 @@ export default async function handler(req, res) {
   // 2. HANDLE DELETE ACCOUNT (/api/delete-user)
   // ==========================================
   if (pathname.includes('delete-user')) {
-    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+    if (req.method !== 'GET' && req.method !== 'DELETE') {
+      return res.status(405).json({ error: 'Method not allowed' });
+    }
 
-    let body = '';
-    for await (const chunk of req) { body += chunk; }
-    let data = {};
-    try { data = JSON.parse(body || '{}'); } catch (e) {}
-
-    const { privyUserId } = data;
-
-    if (!privyUserId) return res.status(400).json({ error: 'privyUserId is required' });
-
+    let privyUserId;
     try {
-      // 1. Delete the user from the main users table
-      await pool.query('DELETE FROM users WHERE privy_user_id = $1', [privyUserId]);
-      
-      // 2. Delete from user_credentials table (using the email associated with the privyUserId)
-      // Note: We do this in one query using a subquery to safely find their email first
-      await pool.query(
-        `DELETE FROM user_credentials 
-         WHERE email = (SELECT email FROM users WHERE privy_user_id = $1)`,
+      privyUserId = await verifyPrivyUser(req);
+    } catch {
+      return res.status(401).json({ error: 'Please sign in again to close your account.' });
+    }
+
+    let client;
+    try {
+      if (req.method === 'DELETE') {
+        client = await pool.connect();
+        await client.query('BEGIN');
+      }
+
+      const database = client || pool;
+      const userResult = await database.query(
+        `SELECT id, email, wallet_address
+         FROM users
+         WHERE privy_user_id = $1
+         ${client ? 'FOR UPDATE' : ''}`,
         [privyUserId]
       );
+      if (userResult.rows.length === 0) {
+        if (client) await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Account not found.' });
+      }
 
+      const user = userResult.rows[0];
+      if (!user.wallet_address) {
+        if (client) await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'A wallet is not linked to this account, so its balance cannot be verified. Please contact support.',
+          code: 'WALLET_UNAVAILABLE',
+        });
+      }
+
+      let walletStatus;
+      try {
+        walletStatus = await inspectBaseWalletFunds(user.wallet_address);
+      } catch (error) {
+        console.error('Account closure balance check failed:', error);
+        if (client) await client.query('ROLLBACK');
+        return res.status(503).json({
+          error: 'We could not verify your Base wallet balance. Account closure is blocked until the check succeeds.',
+          code: 'WALLET_CHECK_UNAVAILABLE',
+        });
+      }
+
+      if (req.method === 'GET') {
+        return res.status(200).json({
+          canClose: walletStatus.canClose,
+          wallet: walletStatus,
+        });
+      }
+
+      if (!walletStatus.canClose) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'Your Base wallet still has funds. Transfer all ETH and ERC-20 tokens to another wallet before closing the account.',
+          code: 'WALLET_NOT_EMPTY',
+        });
+      }
+
+      if (user.email) {
+        await client.query('DELETE FROM user_credentials WHERE email = $1', [user.email]);
+      }
+      const deleted = await client.query(
+        'DELETE FROM users WHERE id = $1 AND privy_user_id = $2',
+        [user.id, privyUserId]
+      );
+      if (deleted.rowCount !== 1) {
+        throw new Error('Account changed while it was being closed.');
+      }
+
+      await client.query('COMMIT');
       return res.status(200).json({ ok: true, message: 'User account deleted' });
-    } catch (err) {
-      console.error('Delete error:', err);
-      return res.status(500).json({ error: err.message });
+    } catch (error) {
+      if (client) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (rollbackError) {
+          console.error('Account deletion rollback failed:', rollbackError);
+        }
+      }
+      console.error('Delete error:', error);
+      return res.status(500).json({ error: 'Account deletion failed. Please try again.' });
+    } finally {
+      if (client) client.release();
     }
   }
 

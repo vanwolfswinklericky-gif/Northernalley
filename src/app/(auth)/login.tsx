@@ -55,7 +55,7 @@ export default function Login() {
   const handleReviewerSignIn = async () => {
     setLoading(true);
     try {
-      const response = await apiRequest(`${API_URL}/api/reviewer-auth`, {
+      const response = await apiRequest(`${API_URL}/api/reviewer-login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password: reviewerPassword }),
