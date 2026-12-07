@@ -5,6 +5,16 @@
     { "path": "/api/cron/dca", "schedule": "0 9 * * *" },
     { "path": "/api/cron/rebalance-index", "schedule": "0 9 1 1,4,7,10 *" }
   ],
+  "redirects": [
+    { "source": "/legal", "destination": "/legal/en/", "permanent": true },
+    { "source": "/privacy-policy", "destination": "/privacy-policy/en/", "permanent": true },
+    { "source": "/terms-and-conditions", "destination": "/terms-and-conditions/en/", "permanent": true },
+    { "source": "/risk-disclosure", "destination": "/risk-disclosure/en/", "permanent": true },
+    { "source": "/account-deletion", "destination": "/account-deletion/en/", "permanent": true },
+    { "source": "/data-safety", "destination": "/data-safety/en/", "permanent": true },
+    { "source": "/financial-features", "destination": "/financial-features/en/", "permanent": true },
+    { "source": "/gdpr-register", "destination": "/gdpr-register/en/", "permanent": true }
+  ],
   "functions": {
     "api/**/*.js": {
       "includeFiles": "{node_modules/@hpke/**,node_modules/@privy-io/**}"
