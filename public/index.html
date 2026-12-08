@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NorthernAlley – Build a crypto portfolio, one month at a time</title>
+  <meta name="description" content="Pick a basket, set an amount, and NorthernAlley invests for you automatically every month. Download the app on iOS and Android." />
+  <meta property="og:title" content="NorthernAlley" />
+  <meta property="og:description" content="Build a crypto portfolio, one month at a time." />
+  <meta name="theme-color" content="#7C3AED" />
+  <link rel="icon" href="/favicon.png" />
+  <style>
+    :root {
+      --bg: #F8F9FC; --card: #FFFFFF; --t1: #111827; --t2: #6B7280; --line: #E5E7EB;
+      --accent: #7C3AED; --accent-soft: #F3E8FF; --accent-text: #5B21B6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--t1);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased; line-height: 1.5;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+    header { display: flex; align-items: center; gap: 10px; padding: 24px 0; font-weight: 600; font-size: 17px; letter-spacing: -0.02em; }
+    header img { width: 28px; height: 28px; border-radius: 6px; }
+    .hero { padding: 56px 0 40px; text-align: center; }
+    .hero h1 { font-size: clamp(36px, 6vw, 60px); line-height: 1.05; letter-spacing: -0.03em; font-weight: 600; margin: 0 auto; max-width: 720px; }
+    .hero h1 span { color: var(--accent); }
+    .hero p { font-size: 18px; color: var(--t2); max-width: 520px; margin: 20px auto 0; }
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 24px 0 56px; }
+    .step { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+    .step b { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 14px; }
+    .step h3 { margin: 12px 0 4px; font-size: 17px; }
+    .step p { margin: 0; color: var(--t2); font-size: 15px; }
+    h2 { text-align: center; font-size: 28px; letter-spacing: -0.02em; margin: 0 0 8px; }
+    .sub { text-align: center; color: var(--t2); margin: 0 0 28px; }
+    .downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; max-width: 640px; margin: 0 auto 72px; }
+    .dl { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 24px; text-align: center; }
+    .dl img { width: 180px; height: 180px; display: block; margin: 0 auto 16px; border-radius: 12px; }
+    .dl h3 { margin: 0; font-size: 18px; }
+    .dl p { margin: 4px 0 16px; color: var(--t2); font-size: 14px; }
+    .btn { display: inline-block; padding: 10px 20px; border-radius: 999px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; font-size: 15px; }
+    .btn:hover { background: var(--accent-text); }
+    footer { border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--t2); font-size: 14px; text-align: center; }
+    @media (max-width: 600px) { .qr-hint { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header><img src="/favicon.png" alt="" /> NorthernAlley</header>
+
+    <section class="hero">
+      <h1>Build a crypto portfolio, <span>one month at a time.</span></h1>
+      <p>Pick a basket, set an amount, and we'll invest for you automatically.</p>
+    </section>
+
+    <section class="steps" aria-label="How it works">
+      <div class="step"><b>1</b><h3>Pick a basket</h3><p>Choose a curated mix of coins or create your own.</p></div>
+      <div class="step"><b>2</b><h3>Set an amount</h3><p>Decide how much to invest each month.</p></div>
+      <div class="step"><b>3</b><h3>We do the rest</h3><p>Purchases run automatically on your schedule.</p></div>
+    </section>
+
+    <section id="download">
+      <h2>Get the app</h2>
+      <p class="sub"><span class="qr-hint">Scan a code with your phone's camera, or </span>tap a button to download.</p>
+      <div class="downloads">
+        <div class="dl">
+          <img src="/qr-ios.svg" alt="QR code to download NorthernAlley on the App Store" width="180" height="180" />
+          <h3>iPhone &amp; iPad</h3>
+          <p>App Store</p>
+          <!-- TODO: replace with the final App Store URL (and in scripts/generate-landing-qr.js) -->
+          <a class="btn" href="https://apps.apple.com/app/northernalley/id0000000000">Download on iOS</a>
+        </div>
+        <div class="dl">
+          <img src="/qr-android.svg" alt="QR code to download NorthernAlley on Google Play" width="180" height="180" />
+          <h3>Android</h3>
+          <p>Google Play</p>
+          <!-- TODO: replace with the final Google Play URL (and in scripts/generate-landing-qr.js) -->
+          <a class="btn" href="https://play.google.com/store/apps/details?id=com.northernalley.app">Get it on Android</a>
+        </div>
+      </div>
+    </section>
+  </div>
+  <footer>&copy; <span id="y">2026</span> NorthernAlley. Crypto assets are volatile and you may lose money.</footer>
+  <script>document.getElementById('y').textContent = new Date().getFullYear();</script>
+</body>
+</html>
