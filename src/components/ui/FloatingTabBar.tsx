@@ -1,6 +1,7 @@
 // src/components/ui/FloatingTabBar.tsx
 
 import { COLORS, RADIUS, TAB_BAR_HEIGHT } from '@/constants/theme';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { Ionicons } from '@expo/vector-icons';
 import { usePathname, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -17,13 +18,25 @@ export function FloatingTabBar() {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const { width, isTablet, isWideTablet } = useResponsiveLayout();
+  const barWidth = isTablet ? Math.min(width - 48, isWideTablet ? 880 : 720) : width;
 
   // Determine which tab is currently active based on the route
   const activeKey = TABS.find((t) => pathname.includes(t.key))?.key || 'dashboard';
 
   return (
-    <View style={styles.wrap} pointerEvents="box-none">
-      <View style={[styles.bar, { height: TAB_BAR_HEIGHT + insets.bottom, paddingBottom: insets.bottom }]}>
+    <View style={[styles.wrap, isTablet && styles.tabletWrap]} pointerEvents="box-none">
+      <View
+        style={[
+          styles.bar,
+          isTablet && styles.tabletBar,
+          {
+            width: barWidth,
+            height: TAB_BAR_HEIGHT + insets.bottom,
+            paddingBottom: insets.bottom,
+          },
+        ]}
+      >
         {TABS.map((t) => {
           const on = activeKey === t.key;
           return (
@@ -37,7 +50,9 @@ export function FloatingTabBar() {
                 size={22}
                 color={on ? COLORS.accent : COLORS.t3}
               />
-              <Text style={[styles.label, on && styles.labelOn]}>{t.label}</Text>
+              <Text style={[styles.label, isTablet && styles.tabletLabel, on && styles.labelOn]}>
+                {t.label}
+              </Text>
             </Pressable>
           );
         })}
@@ -54,6 +69,10 @@ const styles = StyleSheet.create({
     bottom: 0,
     zIndex: 10,
   },
+  tabletWrap: {
+    alignItems: 'center',
+    bottom: 16,
+  },
   bar: {
     width: '100%',
     height: TAB_BAR_HEIGHT,
@@ -65,6 +84,18 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
   },
+  tabletBar: {
+    borderWidth: 1,
+    borderTopWidth: 1,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 12,
+    shadowColor: '#111827',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    elevation: 8,
+  },
   tab: {
     flex: 1,
     height: 56,
@@ -75,5 +106,6 @@ const styles = StyleSheet.create({
   },
   tabOn: { backgroundColor: COLORS.accentSoft },
   label: { fontSize: 11, fontWeight: '500', color: COLORS.t3 },
+  tabletLabel: { fontSize: 12 },
   labelOn: { color: COLORS.accentText, fontWeight: '600' },
 });

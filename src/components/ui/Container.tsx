@@ -1,6 +1,7 @@
 // src/components/ui/Container.tsx
 
 import { COLORS, RADIUS, SHADOW } from '@/constants/theme';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
@@ -21,10 +22,12 @@ export function Container({
   style,
   testID,
 }: ContainerProps) {
+  const { isWideTablet } = useResponsiveLayout();
   const inner = (
     <View
       style={[
         styles.card,
+        isWideTablet && styles.wideTabletCard,
         flush && styles.flush,
         selected && styles.selected,
         style,
@@ -62,6 +65,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
     paddingVertical: 8,
   },
+  wideTabletCard: { padding: 28 },
   selected: {
     borderColor: COLORS.accent,   // ← was COLORS.t1
   },

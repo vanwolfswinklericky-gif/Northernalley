@@ -1,9 +1,10 @@
 // src/components/ui/Screen.tsx
 
 import { COLORS, SPACING, TAB_BAR_HEIGHT, TYPE } from '@/constants/theme';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { Ionicons } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 
@@ -30,18 +31,15 @@ export function Screen({
   tabs,
   noScroll,
 }: ScreenProps) {
-  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const isTablet = width >= 768;
-  const pad = isTablet ? 40 : 24;
-  const maxW = isTablet ? 680 : undefined;
+  const { isTablet, isWideTablet, horizontalPadding: pad, contentMaxWidth: maxW } = useResponsiveLayout();
 
   const contentStyle = {
     paddingHorizontal: pad,
-    paddingTop: SPACING.s3,
+    paddingTop: isTablet ? SPACING.s4 : SPACING.s3,
     paddingBottom: tabs
       ? TAB_BAR_HEIGHT + SPACING.s4 + insets.bottom
-      : footer ? SPACING.s4 : SPACING.s5,
+      : footer ? SPACING.s4 : isTablet ? SPACING.s6 : SPACING.s5,
     maxWidth: maxW,
     width: '100%' as const,
     alignSelf: 'center' as const,
@@ -57,7 +55,18 @@ export function Screen({
       >
         <View style={styles.root}>
         {showNav && (
-          <View style={[styles.nav, { maxWidth: maxW, alignSelf: 'center', width: '100%' }]}>
+          <View
+            style={[
+              styles.nav,
+              {
+                maxWidth: maxW,
+                alignSelf: 'center',
+                width: '100%',
+                minHeight: isTablet ? 60 : 52,
+                paddingHorizontal: isTablet ? 20 : 12,
+              },
+            ]}
+          >
             {onBack ? (
               <Pressable
                 style={styles.iconBtn}
@@ -91,8 +100,10 @@ export function Screen({
           scrollEnabled={!noScroll}
         >
           {title && (
-            <View style={styles.titleBlock}>
-              <Text style={styles.h1}>{title}</Text>
+            <View style={[styles.titleBlock, isTablet && styles.titleBlockTablet]}>
+              <Text style={[styles.h1, isTablet && styles.h1Tablet, isWideTablet && styles.h1WideTablet]}>
+                {title}
+              </Text>
               {subtitle && <Text style={styles.sub}>{subtitle}</Text>}
             </View>
           )}
@@ -147,6 +158,9 @@ const styles = StyleSheet.create({
   },
   titleBlock: { marginBottom: SPACING.s5 },
   h1: { ...TYPE.h1, color: COLORS.t1 },
+  titleBlockTablet: { marginBottom: SPACING.s6 },
+  h1Tablet: { fontSize: 36, lineHeight: 44 },
+  h1WideTablet: { fontSize: 40, lineHeight: 48 },
   sub: { ...TYPE.sub, marginTop: SPACING.s2 },
   footer: {
     paddingTop: SPACING.s3,

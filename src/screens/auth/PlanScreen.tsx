@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Container } from '@/components/ui/Container';
 import { Screen } from '@/components/ui/Screen';
 import { COLORS, RADIUS, SPACING } from '@/constants/theme';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { ADD_ON_PRICES, getChargedAddOnsPrice } from '@/constants/billing';
 import { usePlanStore } from '@/store/planStore';
 import { Ionicons } from '@expo/vector-icons';
@@ -104,6 +105,7 @@ const PLANS: PlanDef[] = [
 ];
 
 export function PlanScreen({ onBack, onContinue }: PlanScreenProps) {
+  const { isWideTablet } = useResponsiveLayout();
   const [expanded, setExpanded] = useState<string | null>(null);
   const selected = usePlanStore((state) => state.plan ?? 'free');
   const addOns = usePlanStore((state) => state.addOns);
@@ -140,18 +142,19 @@ export function PlanScreen({ onBack, onContinue }: PlanScreenProps) {
         </View>
       }
     >
-      {PLANS.map((plan) => {
-        const isSelected = selected === plan.id;
-        const isExpanded = expanded === plan.id;
+      <View style={isWideTablet && styles.planGrid}>
+        {PLANS.map((plan) => {
+          const isSelected = selected === plan.id;
+          const isExpanded = expanded === plan.id;
 
-        return (
-          <View key={plan.id} style={styles.cardWrap}>
-            <Pressable
-              onPress={() => setPlan(plan.id)}
-              testID={`plan-${plan.id}`}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: isSelected }}
-            >
+          return (
+            <View key={plan.id} style={[styles.cardWrap, isWideTablet && styles.cardWrapWide]}>
+              <Pressable
+                onPress={() => setPlan(plan.id)}
+                testID={`plan-${plan.id}`}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: isSelected }}
+              >
               <Container style={[styles.card, isSelected && styles.cardSelected]}>
                 {plan.recommended && (
                   <View style={styles.badge}>
@@ -277,21 +280,22 @@ export function PlanScreen({ onBack, onContinue }: PlanScreenProps) {
                   <Ionicons name={isExpanded ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.accent} />
                 </Pressable>
               </Container>
-            </Pressable>
+              </Pressable>
 
-            {isExpanded && (
-              <View style={styles.detailsWrap}>
-                {plan.details.map((d, i) => (
-                  <View key={d.label} style={[styles.detailRow, i === plan.details.length - 1 && styles.detailRowLast]}>
-                    <Text style={styles.detailLabel}>{d.label}</Text>
-                    <Text style={[styles.detailValue, !d.included && styles.detailValueMuted]}>{d.value}</Text>
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
-        );
-      })}
+              {isExpanded && (
+                <View style={styles.detailsWrap}>
+                  {plan.details.map((d, i) => (
+                    <View key={d.label} style={[styles.detailRow, i === plan.details.length - 1 && styles.detailRowLast]}>
+                      <Text style={styles.detailLabel}>{d.label}</Text>
+                      <Text style={[styles.detailValue, !d.included && styles.detailValueMuted]}>{d.value}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          );
+        })}
+      </View>
 
       <Text style={styles.note}>
         Your subscription is charged immediately after checkout. Cancel anytime from Settings.
@@ -301,7 +305,9 @@ export function PlanScreen({ onBack, onContinue }: PlanScreenProps) {
 }
 
 const styles = StyleSheet.create({
+  planGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
   cardWrap: { marginBottom: 16 },
+  cardWrapWide: { width: '48%' },
   card: {
     padding: 20,
     borderRadius: RADIUS.xl,

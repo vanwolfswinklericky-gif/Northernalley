@@ -172,18 +172,24 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  // SAFE BODY PARSING (handles both Vercel-parsed objects and raw streams)
   let data = req.query;
   if (req.method === 'POST') {
-    let body = '';
-    for await (const chunk of req) { body += chunk; }
-    try {
-      data = JSON.parse(body);
-    } catch (e) {
-      return res.status(400).json({ error: 'Invalid JSON body' });
+    if (req.body && typeof req.body === 'object') {
+      // Vercel already parsed it (rare with bodyParser:false, but safe)
+      data = req.body;
+    } else {
+      // Manually read the stream
+      try {
+        let body = '';
+        for await (const chunk of req) { body += chunk; }
+        data = JSON.parse(body || '{}');
+      } catch (e) {
+        return res.status(400).json({ error: 'Invalid JSON body' });
+      }
     }
   }
 
-  // Removed 'phone' from destructuring
   const { privyUserId, email, walletAddress, name, avatarUrl } = data || {};
 
   if (!privyUserId) {

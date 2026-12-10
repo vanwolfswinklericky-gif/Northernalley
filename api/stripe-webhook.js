@@ -1,7 +1,16 @@
 // api/stripe-webhook.js
 
+import { Buffer } from 'node:buffer';
 import Stripe from 'stripe';
 import { pool } from './_lib/db.js';
+import {
+  enqueueInvestmentConfirmation,
+  enqueuePaymentFailed,
+  enqueuePlanPurchased,
+  enqueueSubscriptionUpdate,
+  flushEmailOutbox,
+  initializeEmailOutbox,
+} from './_lib/send-email.js';
 
 let _stripe = null;
 function getStripe() {
@@ -56,22 +65,28 @@ export default async function handler(req, res) {
   log('info', 'Webhook received', { type: event.type, id: event.id });
 
   try {
+    await initializeEmailOutbox();
     switch (event.type) {
       case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded':
         await handleCheckoutComplete(event.data.object);
         break;
+      case 'checkout.session.async_payment_failed':
+        await handleCheckoutPaymentFailed(event.data.object, event.id);
+        break;
       case 'customer.subscription.updated':
-        await handleSubscriptionUpdated(event.data.object);
+        await handleSubscriptionUpdated(event.data.object, event.id);
         break;
       case 'customer.subscription.deleted':
-        await handleSubscriptionDeleted(event.data.object);
+        await handleSubscriptionDeleted(event.data.object, event.id);
         break;
       case 'invoice.payment_failed':
-        await handlePaymentFailed(event.data.object);
+        await handlePaymentFailed(event.data.object, event.id);
         break;
       default:
         log('info', 'Unhandled event type', { type: event.type });
     }
+    await flushEmailOutbox();
     return res.status(200).json({ received: true });
   } catch (err) {
     log('error', 'Webhook handler error', { type: event.type, error: err.message, stack: err.stack });
@@ -93,23 +108,41 @@ async function handleCheckoutComplete(session) {
     return;
   }
 
-  // Ensure user exists AND fetch wallet_address to prevent race condition
+  if (session.payment_status !== 'paid' && session.payment_status !== 'no_payment_required') {
+    log('info', 'Checkout payment is not complete; waiting for a payment event', {
+      sessionId: session.id,
+      paymentStatus: session.payment_status,
+    });
+    return;
+  }
+
+  // Ensure user exists AND fetch wallet_address + email + name for email templates
   const userResult = await pool.query(
-    `SELECT id, wallet_address FROM users WHERE privy_user_id = $1`, 
+    `SELECT id, wallet_address, email, name FROM users WHERE privy_user_id = $1`,
     [privyUserId]
   );
-  
-  let userId, walletAddress;
+
+  let userId, walletAddress, userEmail, userName;
   if (userResult.rows.length === 0) {
     const inserted = await pool.query(
-      `INSERT INTO users (privy_user_id, email) VALUES ($1, $2) RETURNING id, wallet_address`,
-      [privyUserId, session.customer_details?.email ?? null]
+      `INSERT INTO users (privy_user_id, email) VALUES ($1, $2) RETURNING id, wallet_address, email, name`,
+      [privyUserId, session.customer_details?.email ?? session.customer_email ?? null]
     );
     userId = inserted.rows[0].id;
     walletAddress = inserted.rows[0].wallet_address;
+    userEmail = inserted.rows[0].email;
+    userName = inserted.rows[0].name;
   } else {
     userId = userResult.rows[0].id;
     walletAddress = userResult.rows[0].wallet_address;
+    userEmail = userResult.rows[0].email || session.customer_details?.email || null;
+    userName = userResult.rows[0].name;
+    if (userEmail && !userResult.rows[0].email) {
+      await pool.query(
+        'UPDATE users SET email = COALESCE(email, $1) WHERE id = $2',
+        [userEmail, userId]
+      );
+    }
   }
 
   // Enforce Free plan cap
@@ -184,15 +217,10 @@ async function handleCheckoutComplete(session) {
       frequency: effectiveFrequency,
     });
   } else {
-    // Wallet isn't ready yet. Mark subscription so the sync-wallet endpoint can pick it up.
     await pool.query(
       `UPDATE subscriptions SET status = 'pending_wallet' WHERE user_id = $1`,
       [userId]
     );
-    
-    // Also save the pending DCA plan details so we know what to create later
-    // You can store this in a temp table or JSONB in the subscription. 
-    // For now, we log it.
     log('warn', 'Wallet not synced — DCA plan deferred', { 
       userId, 
       basketId, 
@@ -200,38 +228,169 @@ async function handleCheckoutComplete(session) {
       frequency: effectiveFrequency 
     });
   }
+
+  if (userEmail && session.payment_status === 'paid') {
+    const investmentAmount = Number(session.metadata?.dcaAmount);
+    if (Number.isFinite(investmentAmount) && investmentAmount > 0) {
+      const { rows: basketRows } = await pool.query(
+        'SELECT name FROM baskets WHERE id = $1',
+        [basketId]
+      );
+      const fee = investmentAmount * 0.01;
+      await enqueueInvestmentConfirmation(pool, userEmail, {
+        firstName: userName,
+        basketName: basketRows[0]?.name || 'Your Basket',
+        netAmount: investmentAmount,
+        fee,
+        grossAmount: investmentAmount + fee,
+        date: new Date(session.created * 1000).toLocaleDateString('en-GB'),
+        txId: session.payment_intent || session.id,
+        status: 'Payment received; investment scheduled',
+      }, `checkout:${session.id}:investment`);
+    }
+
+    if (plan !== 'free') {
+      let nextPaymentDate = '';
+      if (session.subscription) {
+        try {
+          const subscription = await getStripe().subscriptions.retrieve(session.subscription);
+          if (subscription.current_period_end) {
+            nextPaymentDate = new Date(subscription.current_period_end * 1000).toLocaleDateString('en-GB');
+          }
+        } catch (error) {
+          log('warn', 'Could not retrieve subscription renewal date for email', {
+            userId,
+            error: error.message,
+          });
+        }
+      }
+
+      await enqueuePlanPurchased(pool, userEmail, {
+        firstName: userName,
+        planName: plan.charAt(0).toUpperCase() + plan.slice(1),
+        amount: (session.amount_total || 0) / 100,
+        nextPaymentDate,
+      }, `checkout:${session.id}:plan-purchased`);
+    }
+  }
 }
 
-async function handleSubscriptionUpdated(subscription) {
+async function handleCheckoutPaymentFailed(session, eventId) {
+  const privyUserId = session.metadata?.privyUserId;
+  const { rows } = privyUserId
+    ? await pool.query(
+      'SELECT email, name FROM users WHERE privy_user_id = $1',
+      [privyUserId]
+    )
+    : { rows: [] };
+  const email = rows[0]?.email || session.customer_details?.email || session.customer_email;
+  if (!email) return;
+
+  const customerId = typeof session.customer === 'string'
+    ? session.customer
+    : session.customer?.id;
+  await enqueuePaymentFailed(pool, email, {
+    firstName: rows[0]?.name,
+    stripeCustomerId: customerId,
+  }, `stripe:${eventId}:checkout-payment-failed`);
+}
+
+async function handleSubscriptionUpdated(subscription, eventId) {
   const periodEnd = new Date(subscription.current_period_end * 1000);
   const addOnsString = subscription.metadata?.addOns || '';
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const current = await client.query(
+      `SELECT s.user_id, s.plan, u.email, u.name
+       FROM subscriptions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.stripe_subscription_id = $1
+       FOR UPDATE OF s`,
+      [subscription.id]
+    );
 
-  const result = await pool.query(
-    `UPDATE subscriptions
-     SET status = $1, current_period_end = $2, add_ons = $3, updated_at = NOW()
-     WHERE stripe_subscription_id = $4
-     RETURNING user_id, plan`,
-    [subscription.status, periodEnd, addOnsString, subscription.id]
-  );
+    if (current.rows.length === 0) {
+      await client.query('COMMIT');
+      log('warn', 'Subscription not found in DB', { stripeSubscriptionId: subscription.id });
+      return;
+    }
 
-  if (result.rows.length === 0) {
-    log('warn', 'Subscription not found in DB', { stripeSubscriptionId: subscription.id });
-    return;
+    const user = current.rows[0];
+    const oldPlan = user.plan;
+    const newPlan = subscription.metadata?.plan || oldPlan;
+    await client.query(
+      `UPDATE subscriptions
+       SET status = $1, current_period_end = $2, add_ons = $3, plan = $4, updated_at = NOW()
+       WHERE stripe_subscription_id = $5`,
+      [subscription.status, periodEnd, addOnsString, newPlan, subscription.id]
+    );
+
+    if (user.email && oldPlan && newPlan && oldPlan !== newPlan) {
+      await enqueueSubscriptionUpdate(client, user.email, {
+        firstName: user.name,
+        oldPlan: oldPlan.charAt(0).toUpperCase() + oldPlan.slice(1),
+        newPlan: newPlan.charAt(0).toUpperCase() + newPlan.slice(1),
+        effectiveDate: new Date().toLocaleDateString('en-GB'),
+        status: subscription.status,
+      }, `stripe:${eventId}:subscription-update`);
+    }
+    await client.query('COMMIT');
+    log('info', 'Subscription updated', { userId: user.user_id, status: subscription.status });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-  log('info', 'Subscription updated', { userId: result.rows[0].user_id, status: subscription.status });
 }
 
-async function handleSubscriptionDeleted(subscription) {
-  const result = await pool.query(
-    `UPDATE subscriptions SET status = 'canceled', updated_at = NOW()
-     WHERE stripe_subscription_id = $1 RETURNING user_id`,
-    [subscription.id]
-  );
-  log('info', 'Subscription canceled', { stripeSubscriptionId: subscription.id, userId: result.rows[0]?.user_id });
+async function handleSubscriptionDeleted(subscription, eventId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `SELECT s.user_id, s.plan, u.email, u.name
+       FROM subscriptions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.stripe_subscription_id = $1
+       FOR UPDATE OF s`,
+      [subscription.id]
+    );
+    if (result.rows.length === 0) {
+      await client.query('COMMIT');
+      return;
+    }
+
+    const user = result.rows[0];
+    await client.query(
+      `UPDATE subscriptions SET status = 'canceled', updated_at = NOW()
+       WHERE stripe_subscription_id = $1`,
+      [subscription.id]
+    );
+    if (user.email) {
+      await enqueueSubscriptionUpdate(client, user.email, {
+        firstName: user.name,
+        oldPlan: user.plan ? user.plan.charAt(0).toUpperCase() + user.plan.slice(1) : '',
+        newPlan: 'Canceled',
+        effectiveDate: new Date().toLocaleDateString('en-GB'),
+        status: 'Canceled',
+      }, `stripe:${eventId}:subscription-canceled`);
+    }
+    await client.query('COMMIT');
+    log('info', 'Subscription canceled', { stripeSubscriptionId: subscription.id, userId: user.user_id });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
-async function handlePaymentFailed(invoice) {
-  const subscriptionId = invoice.subscription;
+async function handlePaymentFailed(invoice, eventId) {
+  const subscriptionId = typeof invoice.subscription === 'string'
+    ? invoice.subscription
+    : invoice.subscription?.id;
   if (!subscriptionId) return;
 
   await pool.query(
@@ -240,19 +399,25 @@ async function handlePaymentFailed(invoice) {
     [subscriptionId]
   );
 
-  // --- PUSH NOTIFICATION FOR FAILED PAYMENT ---
+  // --- FETCH USER CONTACT INFO FOR PUSH + EMAIL ---
   const { rows } = await pool.query(
-    `SELECT u.push_token FROM subscriptions s JOIN users u ON u.id = s.user_id WHERE s.stripe_subscription_id = $1`,
+    `SELECT u.push_token, u.email, u.name, s.plan, s.stripe_customer_id
+     FROM subscriptions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.stripe_subscription_id = $1`,
     [subscriptionId]
   );
 
-  if (rows.length > 0 && rows[0].push_token) {
+  const user = rows[0];
+
+  // --- PUSH NOTIFICATION ---
+  if (user?.push_token) {
     try {
       await fetch('https://exp.host/--/api/v2/push/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          to: rows[0].push_token,
+          to: user.push_token,
           title: 'Action Required',
           body: 'Your DCA payment failed. Please update your payment method to avoid interruptions.',
           data: { screen: 'payment-settings' },
@@ -262,6 +427,17 @@ async function handlePaymentFailed(invoice) {
     } catch (pushError) {
       log('warn', 'Failed to send push notification', { error: pushError.message });
     }
+  }
+
+  // --- PAYMENT FAILED EMAIL (Brevo template) ---
+  if (user?.email) {
+    const invoiceCustomerId = typeof invoice.customer === 'string'
+      ? invoice.customer
+      : invoice.customer?.id;
+    await enqueuePaymentFailed(pool, user.email, {
+      firstName: user.name,
+      stripeCustomerId: user.stripe_customer_id || invoiceCustomerId,
+    }, `stripe:${eventId}:payment-failed`);
   }
 
   log('warn', 'Subscription marked past_due', { stripeSubscriptionId: subscriptionId });

@@ -7,6 +7,7 @@
     "@expo-google-fonts/inter": "^0.4.2",
     "@expo/ui": "~57.0.21",
     "@expo/vector-icons": "^15.0.2",
+    "@getbrevo/brevo": "^6.2.0",
     "@privy-io/expo": "^0.76.0",
     "@privy-io/expo-native-extensions": "^0.0.12",
     "@privy-io/server-auth": "^1.32.5",

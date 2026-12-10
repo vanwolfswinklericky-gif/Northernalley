@@ -8,6 +8,7 @@ import { Screen } from '@/components/ui/Screen';
 import { basketById, fmtPct, fmtUSD } from '@/constants/baskets';
 import { COLORS, TYPE } from '@/constants/theme';
 import { useBalances } from '@/hooks/useBalances';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useSubscription } from '@/hooks/useSubscription';
 import { usePlanStore } from '@/store/planStore';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,6 +23,7 @@ interface DashboardScreenProps {
 }
 
 export function DashboardScreen({ onBuy, onChoosePlan, onWallet, onAsset }: DashboardScreenProps) {
+  const { isWideTablet } = useResponsiveLayout();
   const { holdings, totalValue, unsupportedAssets, isLoading } = useBalances();
   const { plan, status } = useSubscription(); 
   const { basketId, amount: dcaAmount, frequency } = usePlanStore();
@@ -111,141 +113,149 @@ export function DashboardScreen({ onBuy, onChoosePlan, onWallet, onAsset }: Dash
         </Pressable>
       )}
 
-      {/* --- Total Value & Profit Card --- */}
-      <Container style={styles.valueCard}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={[TYPE.big, { color: COLORS.t1, fontSize: 36, letterSpacing: -1 }]}>
-            {hideBalance
-              ? '••••••'
-              : holdings.length > 0 && holdings.every((holding) => holding.usdValue == null)
-                ? 'Price unavailable'
-                : fmtUSD(totalValue)}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={hideBalance ? 'Show balance' : 'Hide balance'}
-            onPress={() => setHideBalance((hidden) => !hidden)}
-          >
-            <Ionicons name={hideBalance ? 'eye-off-outline' : 'eye-outline'} size={20} color={COLORS.t3} />
-          </Pressable>
-        </View>
+      <View style={isWideTablet && styles.dashboardGrid}>
+        <View style={isWideTablet && styles.dashboardColumn}>
+          {/* --- Total Value & Profit Card --- */}
+          <Container style={styles.valueCard}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={[TYPE.big, { color: COLORS.t1, fontSize: 36, letterSpacing: -1 }]}>
+                {hideBalance
+                  ? '••••••'
+                  : holdings.length > 0 && holdings.every((holding) => holding.usdValue == null)
+                    ? 'Price unavailable'
+                    : fmtUSD(totalValue)}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={hideBalance ? 'Show balance' : 'Hide balance'}
+                onPress={() => setHideBalance((hidden) => !hidden)}
+              >
+                <Ionicons name={hideBalance ? 'eye-off-outline' : 'eye-outline'} size={20} color={COLORS.t3} />
+              </Pressable>
+            </View>
 
-        <Text style={styles.valueNote}>
-          Current known value of tracked Base assets. Historical returns aren’t available yet.
-          {unsupportedAssets.length > 0
-            ? ` Not tracked on Base: ${unsupportedAssets.join(', ')}.`
-            : ''}
-        </Text>
-      </Container>
-
-      {/* --- Quick Actions --- */}
-      <View style={styles.quickActions}>
-        <Pressable style={[styles.actionBtn, styles.actionBtnPrimary]} onPress={handleBuyPress}>
-          <Ionicons name="add" size={20} color="#fff" />
-          <Text style={styles.actionTextPrimary}>Buy</Text>
-        </Pressable>
-        
-        <Pressable
-          style={[styles.actionBtnSecondary, styles.actionBtnDisabled]}
-          disabled
-          onPress={() => undefined}
-        >
-          <Ionicons name="swap-horizontal" size={20} color={COLORS.t1} />
-          <Text style={styles.actionTextSecondary}>Swap</Text>
-        </Pressable>
-
-        <Pressable style={styles.actionBtnSecondary} onPress={onWallet}>
-          <Ionicons name="arrow-down" size={20} color={COLORS.t1} />
-          <Text style={styles.actionTextSecondary}>Receive</Text>
-        </Pressable>
-      </View>
-
-      {/* --- Recurring Buy (DCA) Card --- */}
-      <Container style={styles.dcaCard}>
-        <View style={styles.dcaLeft}>
-          <View style={styles.dcaIconWrap}>
-            <Ionicons name="calendar" size={20} color={COLORS.accent} />
-          </View>
-          <View>
-            <Text style={styles.dcaTitle}>Recurring buy (DCA)</Text>
-            <Text style={styles.dcaSub}>
-              {fmtUSD(dcaAmount || 0)} · {frequency} · {hasActivePlan ? 'Active' : 'Not active'}
+            <Text style={styles.valueNote}>
+              Current known value of tracked Base assets. Historical returns aren’t available yet.
+              {unsupportedAssets.length > 0
+                ? ` Not tracked on Base: ${unsupportedAssets.join(', ')}.`
+                : ''}
             </Text>
+          </Container>
+
+          {/* --- Quick Actions --- */}
+          <View style={styles.quickActions}>
+            <Pressable style={[styles.actionBtn, styles.actionBtnPrimary]} onPress={handleBuyPress}>
+              <Ionicons name="add" size={20} color="#fff" />
+              <Text style={styles.actionTextPrimary}>Buy</Text>
+            </Pressable>
+
+            <Pressable
+              style={[styles.actionBtnSecondary, styles.actionBtnDisabled]}
+              disabled
+              onPress={() => undefined}
+            >
+              <Ionicons name="swap-horizontal" size={20} color={COLORS.t1} />
+              <Text style={styles.actionTextSecondary}>Swap</Text>
+            </Pressable>
+
+            <Pressable style={styles.actionBtnSecondary} onPress={onWallet}>
+              <Ionicons name="arrow-down" size={20} color={COLORS.t1} />
+              <Text style={styles.actionTextSecondary}>Receive</Text>
+            </Pressable>
           </View>
-        </View>
-        <View
-          accessibilityRole="switch"
-          accessibilityState={{ checked: !!hasActivePlan, disabled: true }}
-          style={[styles.toggle, hasActivePlan && styles.toggleActive]}
-        >
-          <View style={[styles.toggleKnob, hasActivePlan && styles.toggleKnobActive]} />
-        </View>
-      </Container>
 
-      {/* --- Your Basket Section --- */}
-      <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionTitle}>Your basket</Text>
-        <Pressable onPress={handleBuyPress}>
-          <Text style={styles.sectionAction}>Manage</Text>
-        </Pressable>
-      </View>
-
-      <Pressable style={styles.basketCard} onPress={handleBuyPress}>
-        <View style={styles.basketIconWrap}>
-          <Ionicons name="layers" size={24} color={COLORS.accent} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.basketTitle}>{activeBasket?.name || 'No Basket Selected'}</Text>
-          <Text style={styles.basketSub}>
-             {activeBasket?.coins?.join(' · ') || 'Tap to choose a basket'}
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={20} color={COLORS.t3} />
-      </Pressable>
-
-      {/* --- Assets List --- */}
-      <Text style={[styles.sectionTitle, { marginTop: 24, marginBottom: 12 }]}>Assets</Text>
-      
-      <Container flush style={{ paddingHorizontal: 0 }}>
-        {holdings.map((h, i) => (
-          <Pressable 
-            key={h.symbol} 
-            style={[styles.assetRow, i === holdings.length - 1 && { borderBottomWidth: 0 }]}
-            onPress={() => onAsset(h.symbol)}
-          >
-            <View style={styles.assetLeft}>
-              <CoinBadge symbol={h.symbol} size={40} />
-              <View>
-                <Text style={styles.assetName}>
-                  {h.symbol === 'ETH' ? 'Ethereum (ETH)' : h.symbol === 'USDC' ? 'USD Coin (USDC)' : `${h.symbol}`}
-                </Text>
-                <Text style={styles.assetSub}>
-                  {h.usdValue == null
-                    ? `${h.amount.toFixed(4)} ${h.symbol} · Price unavailable`
-                    : `${(totalValue > 0 ? (h.usdValue / totalValue) * 100 : 0).toFixed(1)}% · ${h.amount.toFixed(4)} ${h.symbol}`}
+          {/* --- Recurring Buy (DCA) Card --- */}
+          <Container style={styles.dcaCard}>
+            <View style={styles.dcaLeft}>
+              <View style={styles.dcaIconWrap}>
+                <Ionicons name="calendar" size={20} color={COLORS.accent} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.dcaTitle}>Recurring buy (DCA)</Text>
+                <Text style={styles.dcaSub}>
+                  {fmtUSD(dcaAmount || 0)} · {frequency} · {hasActivePlan ? 'Active' : 'Not active'}
                 </Text>
               </View>
             </View>
-            
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={styles.assetValue}>
-                {h.usdValue == null ? 'Price unavailable' : fmtUSD(h.usdValue)}
-              </Text>
-              {h.change24h != null && (
-                <Text style={[styles.assetChange, { color: h.change24h >= 0 ? COLORS.up : COLORS.down }]}>
-                  {h.change24h >= 0 ? '▲' : '▼'} {fmtPct(Math.abs(h.change24h))}
-                </Text>
-              )}
+            <View
+              accessibilityRole="switch"
+              accessibilityState={{ checked: !!hasActivePlan, disabled: true }}
+              style={[styles.toggle, hasActivePlan && styles.toggleActive]}
+            >
+              <View style={[styles.toggleKnob, hasActivePlan && styles.toggleKnobActive]} />
             </View>
+          </Container>
+        </View>
+
+        <View style={isWideTablet && styles.dashboardColumn}>
+          {/* --- Your Basket Section --- */}
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>Your basket</Text>
+            <Pressable onPress={handleBuyPress}>
+              <Text style={styles.sectionAction}>Manage</Text>
+            </Pressable>
+          </View>
+
+          <Pressable style={styles.basketCard} onPress={handleBuyPress}>
+            <View style={styles.basketIconWrap}>
+              <Ionicons name="layers" size={24} color={COLORS.accent} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.basketTitle}>{activeBasket?.name || 'No Basket Selected'}</Text>
+              <Text style={styles.basketSub}>
+                {activeBasket?.coins?.join(' · ') || 'Tap to choose a basket'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={COLORS.t3} />
           </Pressable>
-        ))}
-      </Container>
+
+          {/* --- Assets List --- */}
+          <Text style={[styles.sectionTitle, { marginTop: 24, marginBottom: 12 }]}>Assets</Text>
+
+          <Container flush style={{ paddingHorizontal: 0 }}>
+            {holdings.map((h, i) => (
+              <Pressable
+                key={h.symbol}
+                style={[styles.assetRow, i === holdings.length - 1 && { borderBottomWidth: 0 }]}
+                onPress={() => onAsset(h.symbol)}
+              >
+                <View style={styles.assetLeft}>
+                  <CoinBadge symbol={h.symbol} size={40} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.assetName}>
+                      {h.symbol === 'ETH' ? 'Ethereum (ETH)' : h.symbol === 'USDC' ? 'USD Coin (USDC)' : `${h.symbol}`}
+                    </Text>
+                    <Text style={styles.assetSub}>
+                      {h.usdValue == null
+                        ? `${h.amount.toFixed(4)} ${h.symbol} · Price unavailable`
+                        : `${(totalValue > 0 ? (h.usdValue / totalValue) * 100 : 0).toFixed(1)}% · ${h.amount.toFixed(4)} ${h.symbol}`}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={styles.assetValue}>
+                    {h.usdValue == null ? 'Price unavailable' : fmtUSD(h.usdValue)}
+                  </Text>
+                  {h.change24h != null && (
+                    <Text style={[styles.assetChange, { color: h.change24h >= 0 ? COLORS.up : COLORS.down }]}>
+                      {h.change24h >= 0 ? '▲' : '▼'} {fmtPct(Math.abs(h.change24h))}
+                    </Text>
+                  )}
+                </View>
+              </Pressable>
+            ))}
+          </Container>
+        </View>
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  dashboardGrid: { flexDirection: 'row', alignItems: 'flex-start', gap: 24 },
+  dashboardColumn: { flex: 1, minWidth: 0 },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
   logoWrap: { width: 32, height: 32, borderRadius: 16, overflow: 'hidden', backgroundColor: COLORS.accent },
   logoImage: { width: 32, height: 32 },
@@ -311,7 +321,7 @@ const styles = StyleSheet.create({
   basketSub: { fontSize: 13, color: COLORS.t2, marginTop: 4 },
 
   assetRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 16, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  assetLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  assetLeft: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
   assetName: { fontSize: 16, fontWeight: '600', color: COLORS.t1 },
   assetSub: { fontSize: 13, color: COLORS.t2, marginTop: 2 },
   assetValue: { fontSize: 16, fontWeight: '600', color: COLORS.t1 },

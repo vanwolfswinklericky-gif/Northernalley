@@ -5,6 +5,11 @@ import { verifyPrivyUser } from './_lib/auth-guard.js'; // <-- NEW IMPORT
 import { displayNameSchema } from './_lib/display-name.js'; // <-- NEW IMPORT
 import { normalizeBasketWeights } from './_lib/basket-weights.js';
 import { pool } from './_lib/db.js';
+import {
+  enqueueInvestmentConfirmation,
+  flushEmailOutbox,
+  initializeEmailOutbox,
+} from './_lib/send-email.js';
 import { executeSwapBatch } from './_lib/execute-swap.js';
 import { canAddBasket, PLAN_LIMITS } from './_lib/plan-limits.js';
 import { getSwapTransaction, resolveToken } from './_lib/swap.js';
@@ -30,7 +35,7 @@ export default async function handler(req, res) {
 
   try {
     const userResult = await pool.query(
-      `SELECT u.id, u.wallet_address, s.plan, s.add_ons
+      `SELECT u.id, u.wallet_address, u.email, u.name, s.plan, s.add_ons
        FROM users u
        LEFT JOIN subscriptions s ON s.user_id = u.id AND s.status = 'active'
        WHERE u.privy_user_id = $1
@@ -144,8 +149,9 @@ export default async function handler(req, res) {
           return res.status(400).json({ error: 'Invalid amount' });
         }
 
+        await initializeEmailOutbox();
         const { rows: basketRows } = await pool.query(
-          `SELECT slug, coins FROM baskets WHERE id = $1`,
+          `SELECT slug, coins, name FROM baskets WHERE id = $1`,
           [basketId]
         );
 
@@ -211,28 +217,70 @@ export default async function handler(req, res) {
           walletAddress,
         });
 
-        const { rows } = await pool.query(
-          `INSERT INTO transactions (user_id, type, amount_usd, status, metadata)
-           VALUES ($1, 'instant_buy', $2, $3, $4)
-           RETURNING id`,
-          [
-            userId,
-            grossAmount,
-            failed.length === 0 ? 'completed' : executed.length === 0 ? 'failed' : 'partial',
-            JSON.stringify({
-              executionId,
-              basketId,
-              depositFee,
-              netAmountInvested: netAmount,
-              executed,
-              failed,
-            }),
-          ]
-        );
+        const client = await pool.connect();
+        let transactionId;
+        try {
+          await client.query('BEGIN');
+          const { rows } = await client.query(
+            `INSERT INTO transactions (user_id, type, amount_usd, status, metadata)
+             VALUES ($1, 'instant_buy', $2, $3, $4)
+             RETURNING id`,
+            [
+              userId,
+              grossAmount,
+              failed.length === 0 ? 'completed' : executed.length === 0 ? 'failed' : 'partial',
+              JSON.stringify({
+                executionId,
+                basketId,
+                depositFee,
+                netAmountInvested: netAmount,
+                executed,
+                failed,
+              }),
+            ]
+          );
+          transactionId = rows[0].id;
+
+          if ((executed.length > 0 || failed.length > 0) && userResult.rows[0].email) {
+            await client.query('SAVEPOINT email_outbox_enqueue');
+            try {
+              await enqueueInvestmentConfirmation(client, userResult.rows[0].email, {
+                firstName: userResult.rows[0].name,
+                basketName: basketRows[0].name,
+                netAmount: executed.length > 0 ? netAmount : 0,
+                fee: executed.length > 0 ? depositFee : 0,
+                grossAmount,
+                txId: executed[0]?.txHash || '',
+                status: executed.length === 0
+                  ? 'Failed'
+                  : failed.length === 0
+                    ? 'Completed'
+                    : 'Partially completed',
+                assetsPurchased: [...new Set(executed.map((purchase) => purchase.symbol))],
+              }, `instant-investment:${executionId}`);
+              await client.query('RELEASE SAVEPOINT email_outbox_enqueue');
+            } catch (emailError) {
+              await client.query('ROLLBACK TO SAVEPOINT email_outbox_enqueue');
+              console.error('[Email] Could not queue instant investment confirmation.', {
+                userId,
+                executionId,
+                error: emailError.message,
+              });
+            }
+          }
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK');
+          throw error;
+        } finally {
+          client.release();
+        }
+
+        await flushEmailOutbox();
 
         return res.status(200).json({
           success: executed.length > 0,
-          transactionId: rows[0].id,
+          transactionId,
           executionId,
           grossAmount,
           feeDeducted: depositFee,

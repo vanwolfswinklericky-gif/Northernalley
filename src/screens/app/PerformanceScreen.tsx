@@ -6,6 +6,7 @@ import { Screen } from '@/components/ui/Screen';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { fmtUSD } from '@/constants/baskets';
 import { COLORS, RADIUS, TYPE } from '@/constants/theme';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useBalances } from '@/hooks/useBalances';
 import { useTransactions } from '@/hooks/useTransactions';
 import { StyleSheet, Text, View } from 'react-native';
@@ -13,6 +14,7 @@ import { StyleSheet, Text, View } from 'react-native';
 const SHADES = [COLORS.accent, '#8B5CF6', '#A78BFA', '#C4B5FD', '#DDD6FE'];
 
 export function PerformanceScreen() {
+  const { isWideTablet } = useResponsiveLayout();
   const { holdings, totalValue, unsupportedAssets, error: balancesError } = useBalances();
   const {
     data: transactions = [],
@@ -34,38 +36,44 @@ export function PerformanceScreen() {
 
   return (
     <Screen title="Performance" tabs={<FloatingTabBar />}>
-      <Container style={styles.mainCard}>
-        <Text style={styles.label}>Current wallet value</Text>
-        <Text style={[TYPE.big, styles.totalValue]}>
-          {balancesError
-            ? 'Unavailable'
-            : holdings.length > 0 && holdings.every((holding) => holding.usdValue == null)
-              ? 'Price unavailable'
-              : fmtUSD(totalValue)}
-        </Text>
-        <Text style={styles.note}>
-          {balancesError
-            ? 'Couldn’t load wallet balances. Please try again later.'
-            : 'Live known wallet value is shown below. Profit and loss aren’t calculated.'}
-          {unsupportedAssets.length > 0
-            ? ` Not tracked on Base: ${unsupportedAssets.join(', ')}.`
-            : ''}
-        </Text>
-      </Container>
+      <View style={isWideTablet && styles.summaryGrid}>
+        <View style={isWideTablet && styles.summaryColumn}>
+          <Container style={styles.mainCard}>
+            <Text style={styles.label}>Current wallet value</Text>
+            <Text style={[TYPE.big, styles.totalValue]}>
+              {balancesError
+                ? 'Unavailable'
+                : holdings.length > 0 && holdings.every((holding) => holding.usdValue == null)
+                  ? 'Price unavailable'
+                  : fmtUSD(totalValue)}
+            </Text>
+            <Text style={styles.note}>
+              {balancesError
+                ? 'Couldn’t load wallet balances. Please try again later.'
+                : 'Live known wallet value is shown below. Profit and loss aren’t calculated.'}
+              {unsupportedAssets.length > 0
+                ? ` Not tracked on Base: ${unsupportedAssets.join(', ')}.`
+                : ''}
+            </Text>
+          </Container>
+        </View>
 
-      <SectionHeader title="Completed purchase orders" />
-      <Container style={styles.allocationCard}>
-        <Text style={styles.totalValue}>
-          {isLoading ? 'Loading…' : transactionsError ? 'Unavailable' : fmtUSD(completedOrderAmount)}
-        </Text>
-        <Text style={styles.note}>
-          {transactionsError
-            ? transactionError instanceof Error
-              ? transactionError.message
-              : 'Couldn’t load account activity.'
-            : 'Total value recorded for completed purchase orders in the latest 50 account transactions. This is not a return or current investment value.'}
-        </Text>
-      </Container>
+        <View style={isWideTablet && styles.summaryColumn}>
+          <SectionHeader title="Completed purchase orders" />
+          <Container style={styles.allocationCard}>
+            <Text style={styles.totalValue}>
+              {isLoading ? 'Loading…' : transactionsError ? 'Unavailable' : fmtUSD(completedOrderAmount)}
+            </Text>
+            <Text style={styles.note}>
+              {transactionsError
+                ? transactionError instanceof Error
+                  ? transactionError.message
+                  : 'Couldn’t load account activity.'
+                : 'Total value recorded for completed purchase orders in the latest 50 account transactions. This is not a return or current investment value.'}
+            </Text>
+          </Container>
+        </View>
+      </View>
 
       <SectionHeader title="Recent purchase activity" />
       <Container flush style={styles.activityCard}>
@@ -145,6 +153,8 @@ export function PerformanceScreen() {
 }
 
 const styles = StyleSheet.create({
+  summaryGrid: { flexDirection: 'row', alignItems: 'flex-start', gap: 24 },
+  summaryColumn: { flex: 1, minWidth: 0 },
   mainCard: {
     padding: 20,
     borderRadius: RADIUS.xl,

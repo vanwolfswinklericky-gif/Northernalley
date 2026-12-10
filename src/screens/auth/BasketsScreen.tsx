@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { Container } from '@/components/ui/Container';
 import { Screen } from '@/components/ui/Screen';
 import { COLORS, SPACING } from '@/constants/theme';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useBaskets, type Basket } from '@/hooks/useBaskets';
 import { usePlanStore } from '@/store/planStore';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,6 +17,7 @@ interface BasketsScreenProps {
 }
 
 export function BasketsScreen({ onBack, onContinue, onCreateCustom }: BasketsScreenProps) {
+  const { isWideTablet } = useResponsiveLayout();
   const { data, isLoading, isError, error, refetch } = useBaskets();
   const [selectedBasket, setSelectedBasket] = useState<Basket | null>(null);
   const addOns = usePlanStore((state) => state.addOns);
@@ -75,33 +77,40 @@ export function BasketsScreen({ onBack, onContinue, onCreateCustom }: BasketsScr
         />
       }
     >
-      {baskets.map((basket) => (
-        <BasketCard
-          key={basket.id}
-          basket={basket}
-          selected={selectedBasket?.id === basket.id}
-          onPress={() => setSelectedBasket(basket)}
-        />
-      ))}
+      <View style={isWideTablet && styles.basketGrid}>
+        {baskets.map((basket) => (
+          <View key={basket.id} style={isWideTablet && styles.basketGridItem}>
+            <BasketCard
+              basket={basket}
+              selected={selectedBasket?.id === basket.id}
+              onPress={() => setSelectedBasket(basket)}
+            />
+          </View>
+        ))}
 
-      {canCreateCustom && (
-        <Pressable onPress={onCreateCustom}>
-          <Container style={styles.createCard}>
-            <View style={styles.createIcon}>
-              <Ionicons name="add" size={24} color={COLORS.accent} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.createTitle}>Create custom basket</Text>
-              <Text style={styles.createSubtitle}>Choose coins and set weights</Text>
-            </View>
-          </Container>
-        </Pressable>
-      )}
+        {canCreateCustom && (
+          <View style={isWideTablet && styles.basketGridItem}>
+            <Pressable onPress={onCreateCustom}>
+              <Container style={styles.createCard}>
+                <View style={styles.createIcon}>
+                  <Ionicons name="add" size={24} color={COLORS.accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.createTitle}>Create custom basket</Text>
+                  <Text style={styles.createSubtitle}>Choose coins and set weights</Text>
+                </View>
+              </Container>
+            </Pressable>
+          </View>
+        )}
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  basketGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  basketGridItem: { width: '48%' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: SPACING.s4 },
   loadingText: { fontSize: 14, color: COLORS.t2, marginTop: SPACING.s3 },
   errorTitle: { fontSize: 18, fontWeight: '600', color: COLORS.t1, marginTop: SPACING.s3 },

@@ -3,17 +3,23 @@
 import Stripe from 'stripe';
 import { parseUnits } from 'viem';
 import { normalizeBasketWeights } from '../_lib/basket-weights.js';
-import pool from '../_lib/db.js';
+import { pool } from '../_lib/db.js';
 import { executeSwapBatch } from '../_lib/execute-swap.js';
 import { calculateRebalanceSwaps } from '../_lib/rebalance.js';
-import { getSwapTransaction, resolveToken } from '../_lib/swap.js';
 import { refreshIndexBasket } from '../_lib/refresh-index-basket.js';
+import {
+  enqueueInvestmentConfirmation,
+  enqueuePaymentFailed,
+  flushEmailOutbox,
+  initializeEmailOutbox,
+} from '../_lib/send-email.js';
+import { getSwapTransaction, resolveToken } from '../_lib/swap.js';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 const USDC_DECIMALS = 6;
 const MIN_SWAP_USD = 1;
-const MAX_PLANS_PER_RUN = 10; // Fixed: Prevent Vercel Timeout
+const MAX_PLANS_PER_RUN = 10;
 const DEPOSIT_FEE_RATE = 0.01;
 
 function log(level, message, context = {}) {
@@ -63,6 +69,8 @@ export default async function handler(req, res) {
   }
 
   try {
+    await initializeEmailOutbox();
+    await flushEmailOutbox();
     log('info', 'DCA cron started', { executionId });
 
     if (isIndexRefreshDay(new Date())) {
@@ -77,23 +85,27 @@ export default async function handler(req, res) {
       }
     }
 
-    // Fetch plans
+    // Fetch plans — JOIN users table to get email and name for the confirmation email
     const { rows: plans } = await pool.query(
       `
       SELECT
         u.id AS user_id,
         u.wallet_address,
         u.push_token,
+        u.email AS user_email,
+        u.name AS user_name,
         s.plan AS subscription_plan,
         s.stripe_customer_id,
         d.id AS dca_plan_id,
         d.basket_id,
         d.amount_usd,
         d.frequency,
-        d.last_executed_at
+        d.last_executed_at,
+        b.name AS basket_name
       FROM users u
       JOIN subscriptions s ON s.user_id = u.id
       JOIN dca_plans d ON d.user_id = u.id
+      LEFT JOIN baskets b ON b.id = d.basket_id
       WHERE s.status = 'active'
         AND s.current_period_end > NOW()
         AND d.status = 'active'
@@ -157,7 +169,7 @@ export default async function handler(req, res) {
 
         const grossAmount = Number(plan.amount_usd);
         const depositFee = grossAmount * DEPOSIT_FEE_RATE;
-        const totalToCharge = grossAmount + depositFee; // Charge investment + fee
+        const totalToCharge = grossAmount + depositFee;
 
         // --- 1. BUILD DCA SWAPS ---
         const netAmountToInvest = grossAmount - depositFee;
@@ -178,13 +190,11 @@ export default async function handler(req, res) {
 
         if (swaps.length === 0) { skipped++; continue; }
 
-        // Prepare every swap before charging so unsupported assets or quote errors
-        // do not result in a charge without a corresponding purchase attempt.
         // --- 2. CHARGE THE USER'S CARD (STRIPE) ---
         if (plan.stripe_customer_id) {
           try {
             await stripe.paymentIntents.create({
-              amount: Math.round(totalToCharge * 100), // in cents
+              amount: Math.round(totalToCharge * 100),
               currency: 'eur',
               customer: plan.stripe_customer_id,
               description: `DCA Execution - ${plan.basket_id}`,
@@ -197,6 +207,16 @@ export default async function handler(req, res) {
             log('error', 'Stripe charge failed - skipping user', { userId: plan.user_id, error: stripeError.message });
 
             await pool.query(`UPDATE subscriptions SET status = 'past_due' WHERE user_id = $1`, [plan.user_id]);
+            if (plan.user_email) {
+              const cycleId = plan.last_executed_at
+                ? new Date(plan.last_executed_at).toISOString()
+                : 'initial';
+              await enqueuePaymentFailed(pool, plan.user_email, {
+                firstName: plan.user_name,
+                basketName: plan.basket_name,
+                stripeCustomerId: plan.stripe_customer_id,
+              }, `dca-payment-failed:${plan.dca_plan_id}:${cycleId}`);
+            }
             if (plan.push_token) {
               await fetch('https://exp.host/--/api/v2/push/send', {
                 method: 'POST',
@@ -230,7 +250,7 @@ export default async function handler(req, res) {
                 const toToken = await resolveToken(swap.toSymbol);
                 const rbAmountString = swap.amountUsd.toFixed(USDC_DECIMALS);
                 const rbUsdcAmount = parseUnits(rbAmountString, USDC_DECIMALS);
-                
+
                 const swapData = await getSwapTransaction(
                   fromToken.address, toToken.address, rbUsdcAmount.toString(), plan.wallet_address
                 );
@@ -251,10 +271,37 @@ export default async function handler(req, res) {
           await client.query('BEGIN');
           await client.query(
             `INSERT INTO transactions (user_id, type, amount_usd, status, metadata) VALUES ($1, 'dca_buy', $2, $3, $4)`,
-            [plan.user_id, grossAmount, failed.length === 0 ? 'completed' : 'partial', JSON.stringify({ executionId, grossAmount, depositFee, netAmountInvested: netAmountToInvest, executed, failed, rebalance: rebalanceResult })]
+            [plan.user_id, grossAmount, failed.length === 0 ? 'completed' : 'partial', JSON.stringify({ executionId, grossAmount, depositFee, netAmountToInvest, executed, failed, rebalance: rebalanceResult })]
           );
           if (executed.length > 0) {
             await client.query(`UPDATE dca_plans SET last_executed_at = NOW() WHERE id = $1`, [plan.dca_plan_id]);
+          }
+          if ((executed.length > 0 || failed.length > 0) && plan.user_email) {
+            await client.query('SAVEPOINT email_outbox_enqueue');
+            try {
+              await enqueueInvestmentConfirmation(client, plan.user_email, {
+                firstName: plan.user_name,
+                basketName: plan.basket_name || 'Your Basket',
+                netAmount: executed.length > 0 ? netAmountToInvest : 0,
+                fee: depositFee,
+                grossAmount: totalToCharge,
+                txId: executed[0]?.txHash || '',
+                status: executed.length === 0
+                  ? 'Failed'
+                  : failed.length === 0
+                    ? 'Completed'
+                    : 'Partially completed',
+                assetsPurchased: [...new Set(executed.map((purchase) => purchase.symbol))],
+              }, `dca-investment:${executionId}:${plan.dca_plan_id}`);
+              await client.query('RELEASE SAVEPOINT email_outbox_enqueue');
+            } catch (emailError) {
+              await client.query('ROLLBACK TO SAVEPOINT email_outbox_enqueue');
+              log('error', 'Could not queue DCA investment confirmation', {
+                userId: plan.user_id,
+                executionId,
+                error: emailError.message,
+              });
+            }
           }
           await client.query('COMMIT');
         } catch (dbError) {
@@ -262,7 +309,7 @@ export default async function handler(req, res) {
           throw dbError;
         } finally { client.release(); }
 
-        // --- 6. PUSH NOTIFICATION ---
+        // --- 7. PUSH NOTIFICATION ---
         if (plan.push_token && executed.length > 0) {
           sendPushNotification(plan, executed, failed, rebalanceResult).catch((error) => {
             log('warn', 'Purchase notification failed', {
@@ -278,6 +325,7 @@ export default async function handler(req, res) {
       }
     }
 
+    await flushEmailOutbox();
     return res.status(200).json({ ok: true, executionId, processed, skipped, rebalanced, total: plans.length, errors: errors.length > 0 ? errors : undefined });
   } catch (error) {
     log('error', 'DCA cron fatal error', { error: error.message });
