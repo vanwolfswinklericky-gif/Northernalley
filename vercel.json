@@ -30,6 +30,8 @@
     { "source": "/api/reviewer-login", "destination": "/api/auth" },
     { "source": "/api/hello", "destination": "/api/user-data" },
     { "source": "/api/me", "destination": "/api/user-data" },
+    { "source": "/api/portfolio-history", "destination": "/api/user-data" },
+    { "source": "/api/asset-history", "destination": "/api/user-data" },
     { "source": "/api/upload-avatar", "destination": "/api/user" },
     { "source": "/api/delete-user", "destination": "/api/user" }
   ],

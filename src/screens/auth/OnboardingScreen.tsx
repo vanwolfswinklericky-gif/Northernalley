@@ -55,6 +55,7 @@ export function OnboardingScreen({ onStart, onSignIn }: OnboardingScreenProps) {
               </View>
               <Text style={styles.previewAmount}>$100.00</Text>
               <LineChart data={makeSeries(7, 40, 0.006, 0.05)} height={70} />
+              <Text style={styles.previewDisclaimer}>Illustrative only — not historical performance</Text>
             </Container>
           </View>
 
@@ -202,6 +203,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: -0.84,
     color: COLORS.t1,
+  },
+  previewDisclaimer: {
+    color: COLORS.t2,
+    fontSize: 10,
+    marginTop: 6,
+    textAlign: 'right',
   },
   headline: {
     fontSize: 44,

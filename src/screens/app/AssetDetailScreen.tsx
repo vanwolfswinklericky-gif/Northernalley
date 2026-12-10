@@ -3,17 +3,19 @@
 import { Button } from '@/components/ui/Button';
 import { CoinBadge } from '@/components/ui/CoinBadge';
 import { Container } from '@/components/ui/Container';
-import { LineChart, makeSeries } from '@/components/ui/LineChart';
+import { LineChart } from '@/components/ui/LineChart';
 import { Pills } from '@/components/ui/Pills';
 import { Screen } from '@/components/ui/Screen';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { SummaryRows } from '@/components/ui/SummaryRows';
 import { fmtPct, fmtUSD } from '@/constants/baskets';
 import { COLORS, RADIUS, TYPE } from '@/constants/theme';
+import { useAssetHistory } from '@/hooks/useAssetHistory';
 import { useBalances } from '@/hooks/useBalances';
+import type { AnalyticsRange } from '@/types/analytics';
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 interface AssetDetailScreenProps {
   symbol: string;
@@ -36,20 +38,24 @@ const COIN_NAMES: Record<string, string> = {
 
 export function AssetDetailScreen({ symbol, onBack, onBuyMore }: AssetDetailScreenProps) {
   const { holdings, totalValue } = useBalances();
-  const [range, setRange] = useState('1M');
+  const [range, setRange] = useState<AnalyticsRange>('1M');
+  const {
+    data: marketHistory = [],
+    isLoading: historyLoading,
+    isError: historyError,
+  } = useAssetHistory(symbol, range);
 
-  // Find the live data for this specific coin
   const holding = holdings.find((h) => h.symbol === symbol);
   const amount = holding?.amount ?? 0;
-  const price = holding?.usdPrice ?? 0;
+  const price = holding?.usdPrice ?? null;
   const value = holding?.usdValue ?? 0;
-  const change = holding?.change24h ?? 0;
+  const change = holding?.change24h ?? null;
   const share = totalValue > 0 ? (value / totalValue) * 100 : 0;
-  
-  const isPositive = change >= 0;
-
-  // Generate a dummy chart based on the actual change direction
-  const chartData = makeSeries(symbol.length + range.length, 50, isPositive ? 0.004 : -0.001, 0.04);
+  const isPositive = (change ?? 0) >= 0;
+  const chartData = marketHistory.map((point) => point.price);
+  const rangeChange = chartData.length > 1 && chartData[0] > 0
+    ? ((chartData[chartData.length - 1] - chartData[0]) / chartData[0]) * 100
+    : null;
 
   return (
     <Screen
@@ -80,27 +86,64 @@ export function AssetDetailScreen({ symbol, onBack, onBuyMore }: AssetDetailScre
           <View style={styles.liveDot} />
           <Text style={styles.liveLabel}>Live price</Text>
         </View>
-        <Text style={[TYPE.big, styles.price]}>{fmtUSD(price)}</Text>
-        
-        <View style={[styles.chip, isPositive ? styles.chipUp : styles.chipDown]}>
-          <Ionicons 
-            name={isPositive ? 'trending-up' : 'trending-down'} 
-            size={14} 
-            color={isPositive ? COLORS.up : COLORS.down} 
-          />
-          <Text style={[styles.chipText, { color: isPositive ? COLORS.up : COLORS.down }]}>
-            {fmtPct(change)} today
-          </Text>
-        </View>
+        <Text style={[TYPE.big, styles.price]}>
+          {price == null ? 'Price unavailable' : fmtUSD(price)}
+        </Text>
+        {change == null ? (
+          <Text style={styles.historyMessage}>24-hour price change is unavailable.</Text>
+        ) : (
+          <View style={[styles.chip, isPositive ? styles.chipUp : styles.chipDown]}>
+            <Ionicons
+              name={isPositive ? 'trending-up' : 'trending-down'}
+              size={14}
+              color={isPositive ? COLORS.up : COLORS.down}
+            />
+            <Text style={[styles.chipText, { color: isPositive ? COLORS.up : COLORS.down }]}>
+              {fmtPct(change)} today
+            </Text>
+          </View>
+        )}
       </View>
 
-      {/* --- Chart --- */}
+      <Pills
+        seg
+        options={['1D', '1W', '1M', '1Y', 'All']}
+        value={range}
+        onChange={(value) => setRange(value as AnalyticsRange)}
+      />
+
       <View style={{ marginHorizontal: -16, marginVertical: 24 }}>
-        <LineChart data={chartData} height={180} />
+        {historyLoading ? (
+          <ActivityIndicator color={COLORS.accent} />
+        ) : historyError ? (
+          <Text style={styles.historyMessage}>Market history is temporarily unavailable.</Text>
+        ) : chartData.length < 2 ? (
+          <Text style={styles.historyMessage}>There isn’t enough market history for this range.</Text>
+        ) : (
+          <>
+            <LineChart data={chartData} height={180} />
+            <Text style={styles.historyCaption}>
+              {rangeChange == null ? `Market prices for ${range}` : `${fmtPct(rangeChange)} over ${range}`}
+            </Text>
+            <View style={styles.historyValues}>
+              <View>
+                <Text style={styles.historyValue}>{fmtUSD(chartData[0])}</Text>
+                <Text style={styles.historyDate}>
+                  {new Date(marketHistory[0].timestamp).toLocaleDateString()}
+                </Text>
+              </View>
+              <View style={styles.historyEnd}>
+                <Text style={styles.historyValue}>
+                  {fmtUSD(chartData[chartData.length - 1])}
+                </Text>
+                <Text style={styles.historyDate}>
+                  {new Date(marketHistory[marketHistory.length - 1].timestamp).toLocaleDateString()}
+                </Text>
+              </View>
+            </View>
+          </>
+        )}
       </View>
-
-      {/* --- Timeframe Selector --- */}
-      <Pills seg options={['1D', '1W', '1M', '1Y', 'All']} value={range} onChange={setRange} />
 
       {/* --- Your Holdings --- */}
       <SectionHeader title="Your holdings" />
@@ -121,7 +164,7 @@ export function AssetDetailScreen({ symbol, onBack, onBuyMore }: AssetDetailScre
         <SummaryRows
           rows={[
             ['Quantity', `${amount.toFixed(4)} ${symbol}`],
-            ['Price', fmtUSD(price)],
+            ['Price', price == null ? 'Unavailable' : fmtUSD(price)],
             ['Portfolio share', `${share.toFixed(1)}%`],
           ]}
         />
@@ -176,6 +219,28 @@ const styles = StyleSheet.create({
     color: COLORS.t2, 
     fontWeight: '600' 
   },
+  historyMessage: {
+    color: COLORS.t2,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    paddingVertical: 20,
+  },
+  historyCaption: {
+    color: COLORS.t2,
+    fontSize: 12,
+    marginTop: 8,
+    textAlign: 'right',
+  },
+  historyValues: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginHorizontal: 16,
+    marginTop: 8,
+  },
+  historyEnd: { alignItems: 'flex-end' },
+  historyValue: { color: COLORS.t1, fontSize: 13, fontWeight: '600' },
+  historyDate: { color: COLORS.t2, fontSize: 11, marginTop: 2 },
   price: {
     fontSize: 44,
     fontWeight: '800',

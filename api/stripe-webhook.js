@@ -11,6 +11,7 @@ import {
   flushEmailOutbox,
   initializeEmailOutbox,
 } from './_lib/send-email.js';
+import { sendExpoPushNotification } from './_lib/send-push.js';
 
 let _stripe = null;
 function getStripe() {
@@ -118,25 +119,29 @@ async function handleCheckoutComplete(session) {
 
   // Ensure user exists AND fetch wallet_address + email + name for email templates
   const userResult = await pool.query(
-    `SELECT id, wallet_address, email, name FROM users WHERE privy_user_id = $1`,
+    `SELECT id, wallet_address, email, name, push_token FROM users WHERE privy_user_id = $1`,
     [privyUserId]
   );
 
-  let userId, walletAddress, userEmail, userName;
+  let userId, walletAddress, userEmail, userName, userPushToken;
   if (userResult.rows.length === 0) {
     const inserted = await pool.query(
-      `INSERT INTO users (privy_user_id, email) VALUES ($1, $2) RETURNING id, wallet_address, email, name`,
+      `INSERT INTO users (privy_user_id, email)
+       VALUES ($1, $2)
+       RETURNING id, wallet_address, email, name, push_token`,
       [privyUserId, session.customer_details?.email ?? session.customer_email ?? null]
     );
     userId = inserted.rows[0].id;
     walletAddress = inserted.rows[0].wallet_address;
     userEmail = inserted.rows[0].email;
     userName = inserted.rows[0].name;
+    userPushToken = inserted.rows[0].push_token;
   } else {
     userId = userResult.rows[0].id;
     walletAddress = userResult.rows[0].wallet_address;
     userEmail = userResult.rows[0].email || session.customer_details?.email || null;
     userName = userResult.rows[0].name;
+    userPushToken = userResult.rows[0].push_token;
     if (userEmail && !userResult.rows[0].email) {
       await pool.query(
         'UPDATE users SET email = COALESCE(email, $1) WHERE id = $2',
@@ -273,36 +278,61 @@ async function handleCheckoutComplete(session) {
       }, `checkout:${session.id}:plan-purchased`);
     }
   }
+
+  if (userPushToken && session.payment_status === 'paid') {
+    try {
+      await sendExpoPushNotification(userPushToken, {
+        title: 'Investment payment received',
+        body: 'Your first basket purchase is scheduled.',
+        data: { screen: 'dashboard' },
+      });
+    } catch (error) {
+      log('warn', 'Initial investment push failed', { userId, error: error.message });
+    }
+  }
 }
 
 async function handleCheckoutPaymentFailed(session, eventId) {
   const privyUserId = session.metadata?.privyUserId;
   const { rows } = privyUserId
     ? await pool.query(
-      'SELECT email, name FROM users WHERE privy_user_id = $1',
+      'SELECT email, name, push_token FROM users WHERE privy_user_id = $1',
       [privyUserId]
     )
     : { rows: [] };
   const email = rows[0]?.email || session.customer_details?.email || session.customer_email;
-  if (!email) return;
 
   const customerId = typeof session.customer === 'string'
     ? session.customer
     : session.customer?.id;
-  await enqueuePaymentFailed(pool, email, {
-    firstName: rows[0]?.name,
-    stripeCustomerId: customerId,
-  }, `stripe:${eventId}:checkout-payment-failed`);
+  if (email) {
+    await enqueuePaymentFailed(pool, email, {
+      firstName: rows[0]?.name,
+      stripeCustomerId: customerId,
+    }, `stripe:${eventId}:checkout-payment-failed`);
+  }
+  if (rows[0]?.push_token) {
+    try {
+      await sendExpoPushNotification(rows[0].push_token, {
+        title: 'Payment failed',
+        body: 'Your checkout payment did not go through. Review your payment method in Settings.',
+        data: { screen: 'settings' },
+      });
+    } catch (error) {
+      log('warn', 'Checkout payment-failure push failed', { error: error.message });
+    }
+  }
 }
 
 async function handleSubscriptionUpdated(subscription, eventId) {
   const periodEnd = new Date(subscription.current_period_end * 1000);
   const addOnsString = subscription.metadata?.addOns || '';
   const client = await pool.connect();
+  let pushNotification;
   try {
     await client.query('BEGIN');
     const current = await client.query(
-      `SELECT s.user_id, s.plan, u.email, u.name
+      `SELECT s.user_id, s.plan, u.email, u.name, u.push_token
        FROM subscriptions s
        JOIN users u ON u.id = s.user_id
        WHERE s.stripe_subscription_id = $1
@@ -335,6 +365,15 @@ async function handleSubscriptionUpdated(subscription, eventId) {
         status: subscription.status,
       }, `stripe:${eventId}:subscription-update`);
     }
+    if (user.push_token && oldPlan && newPlan && oldPlan !== newPlan) {
+      pushNotification = {
+        userId: user.user_id,
+        pushToken: user.push_token,
+        title: 'Subscription updated',
+        body: `Your plan changed to ${newPlan.charAt(0).toUpperCase() + newPlan.slice(1)}.`,
+        data: { screen: 'settings' },
+      };
+    }
     await client.query('COMMIT');
     log('info', 'Subscription updated', { userId: user.user_id, status: subscription.status });
   } catch (error) {
@@ -343,14 +382,26 @@ async function handleSubscriptionUpdated(subscription, eventId) {
   } finally {
     client.release();
   }
+  if (pushNotification) {
+    try {
+      const { pushToken, userId, ...notification } = pushNotification;
+      await sendExpoPushNotification(pushToken, notification);
+    } catch (error) {
+      log('warn', 'Subscription update push failed', {
+        userId: pushNotification.userId,
+        error: error.message,
+      });
+    }
+  }
 }
 
 async function handleSubscriptionDeleted(subscription, eventId) {
   const client = await pool.connect();
+  let pushNotification;
   try {
     await client.query('BEGIN');
     const result = await client.query(
-      `SELECT s.user_id, s.plan, u.email, u.name
+      `SELECT s.user_id, s.plan, u.email, u.name, u.push_token
        FROM subscriptions s
        JOIN users u ON u.id = s.user_id
        WHERE s.stripe_subscription_id = $1
@@ -377,6 +428,15 @@ async function handleSubscriptionDeleted(subscription, eventId) {
         status: 'Canceled',
       }, `stripe:${eventId}:subscription-canceled`);
     }
+    if (user.push_token) {
+      pushNotification = {
+        userId: user.user_id,
+        pushToken: user.push_token,
+        title: 'Subscription canceled',
+        body: 'Your subscription has been canceled. Manage your plan in Settings.',
+        data: { screen: 'settings' },
+      };
+    }
     await client.query('COMMIT');
     log('info', 'Subscription canceled', { stripeSubscriptionId: subscription.id, userId: user.user_id });
   } catch (error) {
@@ -384,6 +444,17 @@ async function handleSubscriptionDeleted(subscription, eventId) {
     throw error;
   } finally {
     client.release();
+  }
+  if (pushNotification) {
+    try {
+      const { pushToken, userId, ...notification } = pushNotification;
+      await sendExpoPushNotification(pushToken, notification);
+    } catch (error) {
+      log('warn', 'Subscription cancellation push failed', {
+        userId: pushNotification.userId,
+        error: error.message,
+      });
+    }
   }
 }
 
@@ -413,15 +484,10 @@ async function handlePaymentFailed(invoice, eventId) {
   // --- PUSH NOTIFICATION ---
   if (user?.push_token) {
     try {
-      await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: user.push_token,
-          title: 'Action Required',
-          body: 'Your DCA payment failed. Please update your payment method to avoid interruptions.',
-          data: { screen: 'payment-settings' },
-        }),
+      await sendExpoPushNotification(user.push_token, {
+        title: 'Action required',
+        body: 'Your recurring payment failed. Update your payment method in Settings.',
+        data: { screen: 'settings' },
       });
       log('info', 'Payment failure push sent', { subscriptionId });
     } catch (pushError) {

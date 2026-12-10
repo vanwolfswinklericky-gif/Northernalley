@@ -10,6 +10,7 @@ import {
   flushEmailOutbox,
   initializeEmailOutbox,
 } from './_lib/send-email.js';
+import { sendExpoPushNotification } from './_lib/send-push.js';
 import { executeSwapBatch } from './_lib/execute-swap.js';
 import { canAddBasket, PLAN_LIMITS } from './_lib/plan-limits.js';
 import { getSwapTransaction, resolveToken } from './_lib/swap.js';
@@ -35,7 +36,7 @@ export default async function handler(req, res) {
 
   try {
     const userResult = await pool.query(
-      `SELECT u.id, u.wallet_address, u.email, u.name, s.plan, s.add_ons
+      `SELECT u.id, u.wallet_address, u.email, u.name, u.push_token, s.plan, s.add_ons
        FROM users u
        LEFT JOIN subscriptions s ON s.user_id = u.id AND s.status = 'active'
        WHERE u.privy_user_id = $1
@@ -277,6 +278,34 @@ export default async function handler(req, res) {
         }
 
         await flushEmailOutbox();
+
+        const pushToken = userResult.rows[0].push_token;
+        if (pushToken && (executed.length > 0 || failed.length > 0)) {
+          const assets = [...new Set(executed.map((purchase) => purchase.symbol))];
+          const title = executed.length === 0
+            ? 'Instant buy failed'
+            : failed.length === 0
+              ? 'Instant buy completed'
+              : 'Instant buy partially completed';
+          const body = executed.length === 0
+            ? 'Your instant buy could not be completed. Open Activity for details.'
+            : failed.length === 0
+              ? `Your basket purchase completed: ${assets.join(', ')}.`
+              : `Your basket purchase was partially completed. Purchased: ${assets.join(', ')}.`;
+          try {
+            await sendExpoPushNotification(pushToken, {
+              title,
+              body,
+              data: { screen: 'activity' },
+            });
+          } catch (pushError) {
+            console.warn('[Push] Could not send instant buy notification.', {
+              userId,
+              executionId,
+              error: pushError.message,
+            });
+          }
+        }
 
         return res.status(200).json({
           success: executed.length > 0,

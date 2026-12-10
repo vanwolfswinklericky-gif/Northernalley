@@ -1,4 +1,5 @@
-import pool from './db.js';
+import { pool } from './db.js';
+import { sendExpoPushNotification } from './send-push.js';
 
 async function fetchTop20FromCMC() {
   const res = await fetch(
@@ -44,18 +45,22 @@ export async function refreshIndexBasket() {
     [basketId]
   );
 
+  const errors = [];
   for (const user of users) {
     if (user.push_token) {
-      await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: user.push_token,
-          sound: 'default',
+      try {
+        await sendExpoPushNotification(user.push_token, {
           title: 'Top 20 basket refreshed',
           body: 'The basket list now reflects the latest market leaders. Existing wallet holdings were not rebalanced.',
-        }),
-      }).catch(() => {});
+          data: { screen: 'dashboard' },
+        });
+      } catch (error) {
+        console.warn('[Push] Could not send index basket refresh notification.', {
+          userId: user.user_id,
+          error: error.message,
+        });
+        errors.push({ userId: user.user_id, message: error.message });
+      }
     }
   }
 
@@ -63,6 +68,6 @@ export async function refreshIndexBasket() {
     ok: true,
     newBasket: newCoinsJSON,
     usersProcessed: users.length,
-    errors: [],
+    errors,
   };
 }

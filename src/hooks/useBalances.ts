@@ -10,7 +10,7 @@ const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel
 const REFETCH_INTERVAL = 60_000;
 
 export function useBalances() {
-  const { user } = usePrivy();
+  const { user, getAccessToken } = usePrivy();
   const reviewerSession = useReviewerAuthStore((state) => state.session);
   const userId = reviewerSession?.userId ?? user?.id;
   const { 
@@ -20,8 +20,7 @@ export function useBalances() {
     holdings, 
     unsupportedAssets,
     totalValue, 
-    totalInvested, // NEW
-    portfolioHistory, // NEW
+    pricingAvailable,
     isLoading, 
     error,
   } = usePortfolioStore();
@@ -34,7 +33,13 @@ export function useBalances() {
     const fetchBalances = async () => {
       setLoading(true);
       try {
-        const res = await apiRequest(`${API_URL}/api/balances?privyUserId=${userId}`);
+        const headers: Record<string, string> = {};
+        if (!reviewerSession) {
+          const accessToken = await getAccessToken();
+          if (!accessToken) throw new Error('Please sign in again to view your wallet.');
+          headers.Authorization = `Bearer ${accessToken}`;
+        }
+        const res = await apiRequest(`${API_URL}/api/balances`, { headers });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 
@@ -43,8 +48,7 @@ export function useBalances() {
             holdings: data.holdings ?? [],
             unsupportedAssets: data.unsupportedAssets ?? [],
             totalValue: data.totalValue ?? 0,
-            totalInvested: data.totalInvested ?? 0, // NEW
-            portfolioHistory: data.portfolioHistory ?? [], // NEW
+            pricingAvailable: data.pricingAvailable ?? true,
           });
         }
       } catch (err: any) {
@@ -62,14 +66,13 @@ export function useBalances() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [userId, setPortfolio, setLoading, setError]);
+  }, [userId, reviewerSession, getAccessToken, setPortfolio, setLoading, setError]);
 
   return { 
     holdings, 
     unsupportedAssets,
     totalValue, 
-    totalInvested, // NEW
-    portfolioHistory, // NEW
+    pricingAvailable,
     isLoading,
     error,
   };

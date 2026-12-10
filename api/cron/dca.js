@@ -13,6 +13,7 @@ import {
   flushEmailOutbox,
   initializeEmailOutbox,
 } from '../_lib/send-email.js';
+import { sendExpoPushNotification } from '../_lib/send-push.js';
 import { getSwapTransaction, resolveToken } from '../_lib/swap.js';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
@@ -79,6 +80,7 @@ export default async function handler(req, res) {
         log('info', 'Index basket refreshed', {
           executionId,
           usersProcessed: result.usersProcessed,
+          pushFailures: result.errors.length,
         });
       } catch (error) {
         log('error', 'Index basket refresh failed', { executionId, error: error.message });
@@ -218,15 +220,18 @@ export default async function handler(req, res) {
               }, `dca-payment-failed:${plan.dca_plan_id}:${cycleId}`);
             }
             if (plan.push_token) {
-              await fetch('https://exp.host/--/api/v2/push/send', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  to: plan.push_token,
-                  title: 'Payment Failed',
-                  body: 'Your DCA failed due to insufficient funds. Please update your card.',
-                }),
-              }).catch(() => {});
+              try {
+                await sendExpoPushNotification(plan.push_token, {
+                  title: 'Payment failed',
+                  body: 'Your recurring purchase was paused. Update your payment method in Settings.',
+                  data: { screen: 'settings' },
+                });
+              } catch (pushError) {
+                log('warn', 'DCA payment-failure push failed', {
+                  userId: plan.user_id,
+                  error: pushError.message,
+                });
+              }
             }
             skipped++;
             continue;
@@ -310,13 +315,15 @@ export default async function handler(req, res) {
         } finally { client.release(); }
 
         // --- 7. PUSH NOTIFICATION ---
-        if (plan.push_token && executed.length > 0) {
-          sendPushNotification(plan, executed, failed, rebalanceResult).catch((error) => {
+        if (plan.push_token && (executed.length > 0 || failed.length > 0)) {
+          try {
+            await sendPushNotification(plan, executed, failed, rebalanceResult);
+          } catch (error) {
             log('warn', 'Purchase notification failed', {
               userId: plan.user_id,
               error: error.message,
             });
-          });
+          }
         }
         processed++;
       } catch (planError) {
@@ -337,22 +344,22 @@ export default async function handler(req, res) {
 
 async function sendPushNotification(plan, executed, failed, rebalance) {
   const assets = [...new Set(executed.map((purchase) => purchase.symbol))].join(', ');
-  let body = failed.length === 0
-    ? `Your recurring crypto purchase completed: ${assets}.`
-    : `Your recurring crypto purchase was partially completed. Purchased: ${assets}.`;
+  const title = executed.length === 0
+    ? 'Recurring purchase failed'
+    : failed.length === 0
+      ? 'Recurring purchase completed'
+      : 'Recurring purchase partially completed';
+  let body = executed.length === 0
+    ? 'Your recurring purchase could not be completed. Open Activity for details.'
+    : failed.length === 0
+      ? `Your recurring crypto purchase completed: ${assets}.`
+      : `Your recurring crypto purchase was partially completed. Purchased: ${assets}.`;
   if (rebalance && rebalance.executed > 0) {
     body += ' Some portfolio positions were rebalanced.';
   }
-  const response = await fetch('https://exp.host/--/api/v2/push/send', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      to: plan.push_token,
-      sound: 'default',
-      title: failed.length === 0 ? 'Crypto purchase completed' : 'Crypto purchase partially completed',
-      body,
-      data: { screen: 'activity' },
-    }),
+  await sendExpoPushNotification(plan.push_token, {
+    title,
+    body,
+    data: { screen: 'activity' },
   });
-  if (!response.ok) throw new Error(`Push provider returned HTTP ${response.status}.`);
 }

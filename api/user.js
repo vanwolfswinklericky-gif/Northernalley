@@ -2,6 +2,7 @@
 import { put } from '@vercel/blob';
 import { verifyPrivyUser } from './_lib/auth-guard.js';
 import { pool } from './_lib/db.js';
+import { deletePortfolioSnapshots } from './_lib/portfolio-snapshots.js';
 import { optionalDisplayNameSchema } from './_lib/display-name.js';
 import { getReviewerClaims } from './_lib/reviewer-auth.js';
 import { inspectBaseWalletFunds } from './_lib/wallet-funds.js';
@@ -140,6 +141,7 @@ export default async function handler(req, res) {
       if (user.email) {
         await client.query('DELETE FROM user_credentials WHERE email = $1', [user.email]);
       }
+      await deletePortfolioSnapshots(client, privyUserId);
       const deleted = await client.query(
         'DELETE FROM users WHERE id = $1 AND privy_user_id = $2',
         [user.id, privyUserId]

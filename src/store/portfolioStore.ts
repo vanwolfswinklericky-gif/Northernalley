@@ -14,8 +14,7 @@ interface PortfolioState {
   holdings: LiveHolding[];
   unsupportedAssets: string[];
   totalValue: number;
-  totalInvested: number;
-  portfolioHistory: number[];
+  pricingAvailable: boolean;
   isLoading: boolean;
   lastFetched: number | null;
   error: string | null;
@@ -24,8 +23,7 @@ interface PortfolioState {
     holdings: LiveHolding[];
     unsupportedAssets: string[];
     totalValue: number;
-    totalInvested: number;
-    portfolioHistory: number[];
+    pricingAvailable: boolean;
   }) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
@@ -36,8 +34,7 @@ export const usePortfolioStore = create<PortfolioState>((set) => ({
   holdings: [],
   unsupportedAssets: [],
   totalValue: 0,
-  totalInvested: 0,
-  portfolioHistory: [],
+  pricingAvailable: true,
   isLoading: false,
   lastFetched: null,
   error: null,
@@ -47,8 +44,7 @@ export const usePortfolioStore = create<PortfolioState>((set) => ({
       holdings: data.holdings,
       unsupportedAssets: data.unsupportedAssets,
       totalValue: data.totalValue,
-      totalInvested: data.totalInvested,
-      portfolioHistory: data.portfolioHistory,
+      pricingAvailable: data.pricingAvailable,
       lastFetched: Date.now(),
       error: null,
     }),
@@ -59,8 +55,7 @@ export const usePortfolioStore = create<PortfolioState>((set) => ({
       holdings: [],
       unsupportedAssets: [],
       totalValue: 0,
-      totalInvested: 0,
-      portfolioHistory: [],
+      pricingAvailable: true,
       isLoading: false,
       lastFetched: null,
       error: null,

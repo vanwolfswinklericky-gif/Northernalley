@@ -1,32 +1,8 @@
 import { pool } from './_lib/db.js';
 import { resolveToken } from './_lib/swap.js';
-import { checkReviewerReadAccess } from './_lib/reviewer-auth.js';
-
-const COIN_IDS = {
-  ADA: 'cardano',
-  AVAX: 'avalanche-2',
-  BCH: 'bitcoin-cash',
-  BNB: 'binancecoin',
-  BTC: 'bitcoin',
-  DOGE: 'dogecoin',
-  DOT: 'polkadot',
-  ETH: 'ethereum',
-  HBAR: 'hedera-hashgraph',
-  JUP: 'jupiter-exchange-solana',
-  LINK: 'chainlink',
-  LTC: 'litecoin',
-  MIN: 'minswap',
-  RAY: 'raydium',
-  SHIB: 'shiba-inu',
-  SOL: 'solana',
-  SUI: 'sui',
-  TON: 'the-open-network',
-  TRX: 'tron',
-  USDC: 'usd-coin',
-  USDT: 'tether',
-  XLM: 'stellar',
-  XRP: 'ripple',
-};
+import { COIN_IDS } from './_lib/coin-gecko.js';
+import { recordPortfolioSnapshot } from './_lib/portfolio-snapshots.js';
+import { verifyPrivyUser } from './_lib/auth-guard.js';
 
 const BASE_USDC = {
   address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
@@ -105,13 +81,16 @@ async function getPrices(symbols) {
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'GET') return res.status(405).end();
 
-  const { privyUserId } = req.query;
-  if (!privyUserId) return res.status(400).json({ error: 'privyUserId required' });
-  const reviewerAccessError = await checkReviewerReadAccess(req, String(privyUserId));
-  if (reviewerAccessError) {
-    return res.status(reviewerAccessError.status).json({ error: reviewerAccessError.error });
+  let privyUserId;
+  try {
+    privyUserId = await verifyPrivyUser(req);
+  } catch {
+    return res.status(401).json({ error: 'A valid sign-in is required.' });
   }
 
   try {
@@ -209,6 +188,7 @@ export default async function handler(req, res) {
     }
 
     const totalValue = holdings.reduce((sum, holding) => sum + (holding.usdValue ?? 0), 0);
+    await recordPortfolioSnapshot(String(privyUserId), totalValue, pricingAvailable);
     return res.status(200).json({ holdings, totalValue, pricingAvailable, unsupportedAssets });
   } catch (error) {
     console.error('Balances error:', error);

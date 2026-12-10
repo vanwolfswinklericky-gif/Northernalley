@@ -17,10 +17,11 @@ import {
 } from '@privy-io/expo';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import NetInfo from '@react-native-community/netinfo';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
+import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import type { ReactNode } from 'react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, StatusBar, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppUpdateModal } from '@/components/AppUpdateModal';
@@ -61,6 +62,12 @@ const queryClient = new QueryClient({
 });
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://northernalley.vercel.app';
 const INACTIVITY_TIMEOUT_MS = 20 * 60 * 1000;
+const NOTIFICATION_ROUTES = {
+  activity: '/(app)/(tabs)/activity',
+  dashboard: '/(app)/(tabs)/dashboard',
+  settings: '/(app)/(tabs)/settings',
+} as const;
+type NotificationDestination = keyof typeof NOTIFICATION_ROUTES;
 
 async function clearRemotePushToken(privyUserId: string) {
   try {
@@ -174,6 +181,12 @@ function RootNavigator() {
   const wallet = useEmbeddedWallet();
   const setOnRecovered = useRecoveryStore((state) => state.setOnRecovered);
   const hasSyncedUserRef = useRef<string | null>(null);
+  const handledNotificationIdRef = useRef<string | null>(null);
+  const [pendingNotification, setPendingNotification] = useState<{
+    id: string;
+    destination: NotificationDestination;
+  } | null>(null);
+  const navigatedNotificationIdRef = useRef<string | null>(null);
 
   const reviewerActive =
     reviewerAuthHydrated &&
@@ -187,6 +200,43 @@ function RootNavigator() {
   const walletNotCreated = isNotCreated(wallet);
   const walletCreating = isCreating(wallet);
   const walletHasError = hasError(wallet);
+  const canNavigateToApp = (loggedIn && walletReady) || reviewerActive;
+
+  useEffect(() => {
+    function handleNotificationResponse(response: Notifications.NotificationResponse) {
+      const notificationId = response.notification.request.identifier;
+      if (handledNotificationIdRef.current === notificationId) return;
+      handledNotificationIdRef.current = notificationId;
+      Notifications.clearLastNotificationResponse();
+
+      const screen = response.notification.request.content.data?.screen;
+      const destination = screen === 'payment-settings' ? 'settings' : screen;
+      if (
+        destination !== 'activity' &&
+        destination !== 'dashboard' &&
+        destination !== 'settings'
+      ) {
+        return;
+      }
+
+      setPendingNotification({ id: notificationId, destination });
+    }
+
+    const lastResponse = Notifications.getLastNotificationResponse();
+    if (lastResponse) handleNotificationResponse(lastResponse);
+
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener(
+      handleNotificationResponse
+    );
+    return () => responseSubscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!isReady || !canNavigateToApp || !pendingNotification) return;
+    if (navigatedNotificationIdRef.current === pendingNotification.id) return;
+    navigatedNotificationIdRef.current = pendingNotification.id;
+    router.push(NOTIFICATION_ROUTES[pendingNotification.destination]);
+  }, [canNavigateToApp, isReady, pendingNotification]);
   
   // Get plan details for pending wallet sync
   const { basketId, amount, frequency } = usePlanStore();

@@ -6,13 +6,15 @@ export function normalizeBasketWeights(slug, coins) {
     throw new Error('Top 20 basket must contain exactly 20 assets.');
   }
 
-  const symbols = parsed.map((asset) => asset?.symbol);
+  const symbols = parsed.map((asset) =>
+    typeof asset === 'string' ? asset : asset?.symbol
+  );
   if (symbols.some((symbol) => typeof symbol !== 'string' || !symbol) ||
       new Set(symbols).size !== 20) {
     throw new Error('Top 20 basket must contain 20 unique asset symbols.');
   }
 
-  return parsed.map((asset) => ({ ...asset, weight: 0.05 }));
+  return symbols.map((symbol) => ({ symbol, weight: 0.05 }));
 }
 
 export function normalizeEthUsdcWeights(coins) {
