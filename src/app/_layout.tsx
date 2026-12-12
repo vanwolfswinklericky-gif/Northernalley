@@ -31,6 +31,7 @@ import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { apiRequest } from '@/lib/api';
 import { useReviewerAuthStore } from '@/store/reviewerAuthStore';
 import { ReviewerModeBanner } from '@/components/ReviewerModeBanner';
+import { base } from 'viem/chains';
 
 if (typeof (globalThis as any).crypto === 'undefined') (globalThis as any).crypto = {};
 if (typeof (globalThis as any).crypto.getRandomValues !== 'function') (globalThis as any).crypto.getRandomValues = Crypto.getRandomValues;
@@ -367,6 +368,7 @@ export default function RootLayout() {
         <PrivyProvider
           appId={process.env.EXPO_PUBLIC_PRIVY_APP_ID!}
           clientId={process.env.EXPO_PUBLIC_PRIVY_CLIENT_ID!}
+          supportedChains={[base]}
         >
           <InactivityLogout>
             <AppUpdateModal />

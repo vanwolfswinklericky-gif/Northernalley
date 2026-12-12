@@ -13,6 +13,13 @@ export interface Transaction {
   amount_usd: number;
   status: string;
   created_at: string;
+  metadata?: {
+    kind?: string;
+    asset?: string;
+    amount?: string;
+    recipientAddress?: string;
+    txHash?: string;
+  } | null;
 }
 
 async function fetchTransactions(

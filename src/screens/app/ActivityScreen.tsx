@@ -11,7 +11,7 @@ import { fmtUSD } from '@/constants/baskets';
 import { COLORS } from '@/constants/theme';
 import { useTransactions, type Transaction } from '@/hooks/useTransactions';
 import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, StyleSheet, View } from 'react-native';
 
 const FILTER_MAP: Record<string, string | undefined> = {
   All: undefined,
@@ -31,6 +31,15 @@ function monthLabel(iso: string) {
 function dateLabel(iso: string) {
   const d = new Date(iso);
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+async function openBaseScan(txHash: string) {
+  try {
+    await Linking.openURL(`https://basescan.org/tx/${txHash}`);
+  } catch (error) {
+    console.warn('Unable to open BaseScan:', error);
+    Alert.alert('Unable to open BaseScan', 'Please try again later.');
+  }
 }
 
 export function ActivityScreen() {
@@ -70,34 +79,56 @@ export function ActivityScreen() {
           <View key={month}>
             <SectionHeader title={month} />
             <Container flush>
-              {items.map((t, i) => (
-                <ListRow
-                  key={t.id}
-                  icon={t.type === 'dca_buy' ? 'arrow-down-outline' : 'pricetag-outline'}
-                  iconColor={COLORS.up}
-                  title={
-                    t.type === 'dca_buy'
-                      ? 'Recurring crypto purchase'
-                      : t.type === 'instant_buy'
-                        ? 'Crypto purchase'
-                        : t.type === 'fee'
-                          ? 'Service fee'
-                          : t.type === 'subscription'
-                            ? 'Subscription'
-                            : 'Withdrawal'
-                  }
-                  subtitle={`${dateLabel(t.created_at)}${t.status ? ` · ${t.status}` : ''}`}
-                  value={(t.type === 'fee' || t.type === 'withdrawal' ? '−' : '') + fmtUSD(t.amount_usd)}
-                  valueSub={
-                    t.type === 'dca_buy'
-                      ? 'recurring purchase'
-                      : t.type === 'instant_buy'
-                        ? 'one-time purchase'
-                        : t.type.replace('_', ' ')
-                  }
-                  last={i === items.length - 1}
-                />
-              ))}
+              {items.map((t, i) => {
+                const isCryptoSend = t.metadata?.kind === 'crypto_send';
+                const txHash = isCryptoSend && /^0x[a-f0-9]{64}$/i.test(t.metadata?.txHash ?? '')
+                  ? t.metadata?.txHash
+                  : undefined;
+                const recipient = t.metadata?.recipientAddress;
+                const subtitle = isCryptoSend
+                  ? `${dateLabel(t.created_at)} · ${t.status}${recipient ? ` · to ${recipient.slice(0, 6)}…${recipient.slice(-4)}` : ''}`
+                  : `${dateLabel(t.created_at)}${t.status ? ` · ${t.status}` : ''}`;
+
+                return (
+                  <ListRow
+                    key={t.id}
+                    icon={isCryptoSend ? 'arrow-up-outline' : t.type === 'dca_buy' ? 'arrow-down-outline' : 'pricetag-outline'}
+                    iconColor={isCryptoSend ? COLORS.down : COLORS.up}
+                    title={
+                      isCryptoSend
+                        ? `Send ${t.metadata?.asset ?? 'crypto'}`
+                        : t.type === 'dca_buy'
+                          ? 'Recurring crypto purchase'
+                          : t.type === 'instant_buy'
+                            ? 'Crypto purchase'
+                            : t.type === 'fee'
+                              ? 'Service fee'
+                              : t.type === 'subscription'
+                                ? 'Subscription'
+                                : 'Withdrawal'
+                    }
+                    subtitle={subtitle}
+                    value={
+                      isCryptoSend && t.metadata?.amount && t.metadata.asset
+                        ? `${t.metadata.amount} ${t.metadata.asset}`
+                        : (t.type === 'fee' || t.type === 'withdrawal' ? '−' : '') + fmtUSD(t.amount_usd)
+                    }
+                    valueSub={
+                      isCryptoSend
+                        ? 'Base transfer'
+                        : t.type === 'dca_buy'
+                          ? 'recurring purchase'
+                          : t.type === 'instant_buy'
+                            ? 'one-time purchase'
+                            : t.type.replace('_', ' ')
+                    }
+                    valueTone={isCryptoSend ? 'down' : undefined}
+                    onPress={txHash ? () => { void openBaseScan(txHash); } : undefined}
+                    chevron={!!txHash}
+                    last={i === items.length - 1}
+                  />
+                );
+              })}
             </Container>
           </View>
         ))
